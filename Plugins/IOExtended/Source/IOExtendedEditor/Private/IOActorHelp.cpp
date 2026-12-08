@@ -1,4 +1,9 @@
 #include "IOActorHelp.h"
+#include "IOExtendedComponent.h"
+#include "IOLogicActors.h"
+#include "IOVariables.h"
+#include "Internationalization/PolyglotTextData.h"
+#include "Internationalization/TextLocalizationManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Internationalization/Culture.h"
 #include "Internationalization/Internationalization.h"
@@ -28,6 +33,48 @@ bool IOActorHelp::Read(const UClass& BuiltInClass, FString& English, FString& Ru
 
 namespace
 {
+FString FirstSentence(const FString& Page)
+{
+	const FString Intro = Page.TrimStart();
+	const int32 End = Intro.Find(TEXT(". "));
+	const int32 Break = Intro.Find(TEXT("\n"));
+	if (End != INDEX_NONE && (Break == INDEX_NONE || End < Break))
+		return Intro.Left(End + 1);
+	return Break == INDEX_NONE ? Intro : Intro.Left(Break);
+}
+
+FString PlacementText(const UClass& Class, const UIOExtendedComponent& IO, const FString& Page, bool Russian)
+{
+	TArray<FString> Inputs;
+	for (FName Port : IO.Inputs)
+	{
+		const auto Type = IO.InputTypes.FindRef(Port);
+		Inputs.Add(Type == EIOValueType::None ? Port.ToString() : FString::Printf(TEXT("%s(%s)"),
+			*Port.ToString(), *StaticEnum<EIOValueType>()->GetNameStringByValue(static_cast<int64>(Type))));
+	}
+	TArray<FString> Outputs;
+	for (FName Port : IO.Outputs)
+		Outputs.Add(Port.ToString());
+
+	FString ReadHint;
+	if (&Class == AIOVariables::StaticClass())
+	{
+		Inputs = Russian
+			? TArray<FString>{TEXT("Set.<имя>(тип переменной)"), TEXT("Add.<имя>(Integer/Float)"), TEXT("Toggle.<имя> для Bool")}
+			: TArray<FString>{TEXT("Set.<name>(variable type)"), TEXT("Add.<name>(Integer/Float)"), TEXT("Toggle.<name> for Bool")};
+		Outputs.Add(Russian ? TEXT("Changed.<имя>") : TEXT("Changed.<name>"));
+		ReadHint = Russian ? TEXT("\nЧтение — Get Variable в Blueprint или Value source → Variable в связи.")
+			: TEXT("\nRead via Get Variable in Blueprint or Value source → Variable on a connection.");
+	}
+	if (&Class == AIOCase::StaticClass())
+		Outputs.Add(Russian ? TEXT("Case.<имя>") : TEXT("Case.<name>"));
+
+	const FString None = Russian ? TEXT("нет") : TEXT("none");
+	return FString::Printf(TEXT("%s\n%s — %s\n%s — %s%s"), *FirstSentence(Page),
+		Russian ? TEXT("Входы") : TEXT("Inputs"), Inputs.IsEmpty() ? *None : *FString::Join(Inputs, TEXT(", ")),
+		Russian ? TEXT("Выходы") : TEXT("Outputs"), Outputs.IsEmpty() ? *None : *FString::Join(Outputs, TEXT(", ")), *ReadHint);
+}
+
 TSharedRef<SWidget> HelpPage(const FString& Markdown)
 {
 	auto Page = SNew(SScrollBox);
@@ -42,6 +89,26 @@ TSharedRef<SWidget> HelpPage(const FString& Markdown)
 	}
 	return Page;
 }
+}
+
+void IOActorHelp::RegisterPlacementTooltips(TConstArrayView<UClass*> Classes)
+{
+	TArray<FPolyglotTextData> Translations;
+	for (UClass* Class : Classes)
+	{
+		const auto* IO = Cast<UIOExtendedComponent>(Class->GetDefaultObject()->GetDefaultSubobjectByName(TEXT("IO")));
+		FString English, Russian;
+		if (!IO || !Read(*Class, English, Russian))
+			continue;
+
+		// Native Place Actors entries read the factory's default actor class tooltip.
+		const FString Source = PlacementText(*Class, *IO, English, false);
+		Class->SetMetaData(TEXT("ToolTip"), *Source);
+		auto& Translation = Translations.Emplace_GetRef(ELocalizedTextSourceCategory::Editor, TEXT("UObjectToolTips"),
+			Class->GetFullGroupName(false), Source, TEXT("en"));
+		Translation.AddLocalizedString(TEXT("ru"), PlacementText(*Class, *IO, Russian, true));
+	}
+	FTextLocalizationManager::Get().RegisterPolyglotTextData(Translations);
 }
 
 TSharedRef<SWidget> IOActorHelp::MakeMenu(const UClass& BuiltInClass)

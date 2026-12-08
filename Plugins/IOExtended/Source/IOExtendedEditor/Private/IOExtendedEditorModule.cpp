@@ -1,5 +1,6 @@
 #include "IOExtendedPanel.h"
 #include "IOActorIcons.h"
+#include "IOActorHelp.h"
 #include "Brushes/SlateImageBrush.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
@@ -38,19 +39,20 @@ bool RegisterLogicCategory(FSlateStyleSet& Icons)
 	TArray<UClass*> Actors;
 	GetDerivedClasses(AIOLogicActor::StaticClass(), Actors, true);
 	Actors.Add(AIOExtendedRelay::StaticClass());
+	Actors.RemoveAll([](const UClass* Actor) {
+		return Actor->GetOutermost() != AIOLogicActor::StaticClass()->GetOutermost()
+			|| Actor->HasAnyClassFlags(CLASS_Abstract | CLASS_NotPlaceable | CLASS_Deprecated | CLASS_NewerVersionExists);
+	});
+	IOActorHelp::RegisterPlacementTooltips(Actors);
 	for (UClass* Actor : Actors)
 	{
-		if (Actor->GetOutermost() == AIOLogicActor::StaticClass()->GetOutermost() &&
-			!Actor->HasAnyClassFlags(CLASS_Abstract | CLASS_NotPlaceable | CLASS_Deprecated | CLASS_NewerVersionExists))
-		{
-			const FString Image = IOActorIcons::ImagePath(*Actor);
-			const FName Icon(*("ClassIcon." + Actor->GetName()));
-			const FName Thumbnail(*("ClassThumbnail." + Actor->GetName()));
-			Icons.Set(Icon, new FSlateImageBrush(Image, FVector2D(20.f)));
-			Icons.Set(Thumbnail, new FSlateImageBrush(Image, FVector2D(64.f)));
-			Placement.RegisterPlaceableItem(LogicCategory, MakeShared<FPlaceableItem>(
-				*UActorFactoryClass::StaticClass(), FAssetData(Actor), Thumbnail, Icon));
-		}
+		const FString Image = IOActorIcons::ImagePath(*Actor);
+		const FName Icon(*("ClassIcon." + Actor->GetName()));
+		const FName Thumbnail(*("ClassThumbnail." + Actor->GetName()));
+		Icons.Set(Icon, new FSlateImageBrush(Image, FVector2D(20.f)));
+		Icons.Set(Thumbnail, new FSlateImageBrush(Image, FVector2D(64.f)));
+		Placement.RegisterPlaceableItem(LogicCategory, MakeShared<FPlaceableItem>(
+			*UActorFactoryClass::StaticClass(), FAssetData(Actor), Thumbnail, Icon));
 	}
 	return true;
 }

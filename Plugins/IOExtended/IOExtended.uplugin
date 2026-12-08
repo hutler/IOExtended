@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
-	"Version": 6,
-	"VersionName": "0.4.2",
+	"Version": 7,
+	"VersionName": "0.4.3",
 	"FriendlyName": "IOExtended",
 	"Description": "Connect actor outputs to inputs on placed level actors.",
 	"Category": "Gameplay",

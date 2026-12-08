@@ -13,7 +13,7 @@
 
 - [Operator reference / Справочник операторов (17 pages, English and Russian)](IOExtended-Operators.pdf) gives every built-in actor its own page, with setup, typed inputs, output conditions and a worked connection. The same text is available offline in **Window → IOExtended → Actor help**.
 
-- [Place Actors, connections and Trace (English / русский, v0.4.2)](IOExtended-Editor-Workflow.pdf) shows where to find the native actor palette, how to recognize its 16 viewport billboards, how to wire a switch and where to find the delivery receipt in PIE. [Watch the editor workflow](media/editor-workflow.gif)
+- [Place Actors, connections and Trace (English / русский, v0.4.3)](IOExtended-Editor-Workflow.pdf) shows how to preview an actor’s purpose and ports in the palette, how to recognize its viewport billboard, how to wire a switch and where to find the delivery receipt in PIE. [Watch the editor workflow](media/editor-workflow.gif)
 
 - [Первый уровень с IOExtended (русский, 11 страниц)](IOExtended-Getting-Started-RU.pdf) walks through an empty Blueprint project, its first connection and a delayed relay.
 - [Logic and Trace field guide (English)](IOExtended-Logic-and-Trace-EN.pdf) covers typed conditions and signal tracing with captured PIE sessions.

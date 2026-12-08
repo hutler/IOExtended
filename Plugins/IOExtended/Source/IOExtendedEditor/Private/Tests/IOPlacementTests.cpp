@@ -52,12 +52,35 @@ bool FIOPlacementTest::RunTest(const FString&)
 		AActor* Placed = Item->Factory->CreateActor(ActorClass, Preview->PersistentLevel, FTransform::Identity);
 		TestTrue(TEXT("Placement creates the requested class with an I/O component"),
 			Placed && Placed->GetClass() == ActorClass && Placed->FindComponentByClass<UIOExtendedComponent>() != nullptr);
-		if (!Placed)
+		const auto* Endpoint = Placed ? Placed->FindComponentByClass<UIOExtendedComponent>() : nullptr;
+		if (!Endpoint)
 			continue;
 
 		FString EnglishHelp, RussianHelp;
 		TestTrue(TEXT("Both languages have bundled help for the placed actor"), IOActorHelp::Read(*ActorClass, EnglishHelp, RussianHelp)
 			&& EnglishHelp.Contains(TEXT("### Inputs")) && RussianHelp.Contains(TEXT("### Входы")));
+		const auto* DefaultActor = Item->Factory->GetDefaultActor(Item->AssetData);
+		if (TestNotNull(TEXT("Placement entry exposes its actor class for the tooltip"), DefaultActor))
+		{
+			const FString Tip = DefaultActor->GetClass()->GetToolTipText().ToString();
+			TestEqual(TEXT("Short tooltips also describe the actor"), DefaultActor->GetClass()->GetToolTipText(true).ToString(), Tip);
+			TArray<FString> Lines;
+			TestTrue(TEXT("Purpose, inputs and outputs on separate lines"), Tip.ParseIntoArrayLines(Lines) >= 3);
+			for (FName Port : Endpoint->Inputs)
+			{
+				FString Signature = Port.ToString();
+				if (const auto* Type = Endpoint->InputTypes.Find(Port))
+					Signature += TEXT("(") + StaticEnum<EIOValueType>()->GetNameStringByValue(static_cast<int64>(*Type)) + TEXT(")");
+				TestTrue(Signature, Tip.Contains(Signature));
+			}
+			for (FName Port : Endpoint->Outputs)
+				TestTrue(Port.ToString(), Tip.Contains(Port.ToString()));
+			if (ActorClass == AIOVariables::StaticClass())
+				for (const TCHAR* Pattern : {TEXT("Set."), TEXT("Add."), TEXT("Toggle."), TEXT("Changed."), TEXT("Get Variable")})
+					TestTrue(Pattern, Tip.Contains(Pattern));
+			if (ActorClass == AIOCase::StaticClass())
+				TestTrue(TEXT("Case documents its configured outputs"), Tip.Contains(TEXT("Case.")));
+		}
 		const FName File(*IOActorIcons::ImagePath(*ActorClass));
 		const auto* Icon = FSlateIconFinder::FindIcon(Item->ClassIconBrushOverride).GetOptionalIcon();
 		const auto* Thumbnail = FSlateIconFinder::FindIcon(Item->ClassThumbnailBrushOverride).GetOptionalIcon();

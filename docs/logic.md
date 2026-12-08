@@ -2,13 +2,17 @@
 
 ## Place a logic actor
 
-1. Enable IOExtended and open **Window → Place Actors** in the level editor. Select **IOExtended** in the category strip to see all 16 built-in actors. If the strip shows icons only, hover to read their names.
+1. Enable IOExtended and open **Window → Place Actors** in the level editor. Select **IOExtended** in the category strip to see all 16 built-in actors. Hover over an actor in the list to see its purpose, typed inputs and outputs in the editor’s language (English or Russian). For **Case** and **Variables** the tooltip shows port patterns, since their names come from the placed instance.
 2. Drag **I/O Relay**, **I/O Counter** or another entry into the level viewport. Select the placed instance to edit its settings in **Details**.
 3. With the sender selected, open **Window → IOExtended → Outputs**. Choose **+ Add**, pick the output, set **Address** to **Direct actor**, then choose the target instance and its input. Use **Named group** to address multiple compatible actors. A signal-only input needs no parameter.
 
 [Install the plugin](../README.md#install) · [Illustrated editor workflow (PDF)](IOExtended-Editor-Workflow.pdf)
 
 ![The native Place Actors palette with IOExtended selected, showing all sixteen logic actors.](media/place-actors.png)
+
+Hovering over **I/O Variables** in that list opens this tooltip. The named ports appear after you add a variable to the instance’s **Definitions**.
+
+![The Variables tooltip in Unreal Editor lists the generated write ports, the change signal and two ways to read a variable.](media/place-actors-hover.png)
 
 [Runnable variable and gate example](https://github.com/hutler/IOExtended-FuseBox)
 
@@ -22,7 +26,7 @@ Teal marks signal flow, amber marks state and decisions, blue marks timers, moti
 
 ## Variable ports and delivery
 
-- **Set.name** takes the variable’s declared type. **Add.name** takes a matching Integer or Float. **Toggle.name** flips a Bool. **Changed.name** fires once when the stored value changes. Use **Get Variable** to read the current typed value from Blueprint.
+- **Set.name** takes the variable’s declared type. **Add.name** takes a matching Integer or Float. **Toggle.name** flips a Bool. **Changed.name** fires once when the stored value changes. For an Integer named `Fuses`, send `2` to `Set.Fuses`. If the value changes, `Changed.Fuses` fires. To send the new number with that signal, set the connection’s value source to the `Fuses` variable. In Blueprint, call **Get Variable** on that container with the name `Fuses` to read it.
 - For a connection to a typed input, choose **Value source → Variable**. The picker offers matching variables on loaded containers. IOExtended samples the value when the row fires. A delayed or streamed delivery carries that sample, including through SaveGame.
 - **Compare** reads both operands when its `Test` arrives. It supports numeric ordering across Integer and Float, plus equality and inequality for Bool and Name. **Boolean Gate** reads every configured Bool when tested. An unavailable container, incompatible operands or an empty gate produces a reason in Trace.
 - The server executes changes. Clients can read the replicated current values. Select **Save** individually for persistent variables. A placed container has a stable endpoint identity. Give a runtime-spawned container a unique **Persistent ID** before play when using slots.
