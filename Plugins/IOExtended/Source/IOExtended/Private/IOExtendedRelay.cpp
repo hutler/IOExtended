@@ -6,7 +6,8 @@ AIOExtendedRelay::AIOExtendedRelay()
 {
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
 	IO = CreateDefaultSubobject<UIOExtendedComponent>(TEXT("IO"));
-	IO->Inputs.Add(TEXT("Trigger"));
+	IO->bSaveOwnerProperties = true;
+	IO->Inputs = {TEXT("Trigger"),TEXT("Enable"),TEXT("Disable"),TEXT("Toggle")};
 	IO->Outputs.Add(TEXT("Then"));
 }
 
@@ -18,7 +19,10 @@ void AIOExtendedRelay::PostInitializeComponents()
 
 void AIOExtendedRelay::ReceiveInput(FName Input)
 {
-	if (Input == TEXT("Trigger"))
+	if (Input == TEXT("Enable")) bEnabled=true;
+	else if (Input == TEXT("Disable")) bEnabled=false;
+	else if (Input == TEXT("Toggle")) bEnabled=!bEnabled;
+	else if (bEnabled && Input == TEXT("Trigger"))
 		Trigger();
 }
 

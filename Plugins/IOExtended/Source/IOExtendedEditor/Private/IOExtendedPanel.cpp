@@ -1,5 +1,6 @@
 #include "IOExtendedPanel.h"
 #include "IOExtendedWorld.h"
+#include "IOVariables.h"
 #include "IOPartitionIndexBuilder.h"
 #include "Editor.h"
 #include "Framework/Docking/TabManager.h"
@@ -295,6 +296,12 @@ void SIOExtendedPanel::ShowOutputs(UIOExtendedComponent &C)
 				Invalid.Add(T->GetOwner()->GetActorLabel());
 			}
 		}
+		if(Row.bUseVariable)
+		{
+			FIOValue V; FString Error;
+			if(!Row.Variable.Read(C.GetWorld(),V,Error) || V.Type!=Row.Parameter.Type)
+				Rows->AddSlot()[Label(Error.IsEmpty()?TEXT("Variable type does not match input"):Error)];
+		}
 		const auto Offline=Registry->FindOfflineTargets(&Row);
 		const int32 LoadedCompatible=Targets.Num()-Invalid.Num();
 		for (const auto& Entry : Offline)
@@ -450,12 +457,32 @@ TSharedRef<SWidget> SIOExtendedPanel::RowEditor(UIOExtendedComponent &C, int32 I
 				                 EditRow(TEXT("Set input"), [&](auto &R) {
 					                 R.Input = Name;
 					                 R.Parameter.Type = Type;
+					if(Type==EIOValueType::None) R.bUseVariable=false;
 				                 });
 			                 }});
 		      }
 		      return Items;
 	      }));
-	switch (Row.Parameter.Type)
+	if (Row.Parameter.Type != EIOValueType::None)
+	{
+		Field(TEXT("Value source"),Picker(Row.bUseVariable?TEXT("Variable"):TEXT("Literal"),[this]{
+			return TArray<FChoice>{{TEXT("Literal"),[this]{EditRow(TEXT("Use literal"),[](auto& R){R.bUseVariable=false;});}},
+				{TEXT("Variable"),[this]{EditRow(TEXT("Read variable"),[](auto& R){R.bUseVariable=true;});}}};
+		}));
+	}
+	if(Row.bUseVariable)
+	{
+		Field(TEXT("Variable"),Picker(Row.Variable.Container.IsValid()?Row.Variable.Container->GetActorLabel()+TEXT(".")+Row.Variable.Name.ToString():TEXT("Select variable"),[this,Row]{
+			TArray<FChoice> Choices;
+			if(Source.IsValid()) for(TActorIterator<AIOVariables> It(Source->GetWorld());It;++It)
+				for(const auto& Def:It->Definitions) if(Def.Value.Type==Row.Parameter.Type && !Def.Name.IsNone())
+					Choices.Add({It->GetActorLabel()+TEXT(".")+Def.Name.ToString(),[this,Container=TSoftObjectPtr<AIOVariables>(*It),Name=Def.Name]{
+						EditRow(TEXT("Select variable"),[&](auto& R){R.Variable.Container=Container;R.Variable.Name=Name;});
+					}});
+			return Choices;
+		}));
+	}
+	else switch (Row.Parameter.Type)
 	{
 	case EIOValueType::Bool:
 		Field(TEXT("Bool"), SNew(SCheckBox)

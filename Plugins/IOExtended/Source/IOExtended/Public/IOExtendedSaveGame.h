@@ -21,6 +21,16 @@ struct FIOSavedDelivery
 	UPROPERTY() FIOValue Value;
 	UPROPERTY() float Remaining = 0;
 	UPROPERTY() bool WaitForCell = false;
+#if WITH_EDITORONLY_DATA
+	// Optional diagnostic provenance. Routing and old save files do not depend on these fields.
+	UPROPERTY() FGuid TraceOrigin;
+	UPROPERTY() FGuid TraceReceipt;
+	UPROPERTY() FString TraceSender;
+	UPROPERTY() FName TraceOutput;
+	UPROPERTY() FString TraceAddress;
+	UPROPERTY() FVector TraceStart = FVector::ZeroVector;
+	UPROPERTY() bool HasTraceStart = false;
+#endif
 };
 
 UCLASS(BlueprintType)

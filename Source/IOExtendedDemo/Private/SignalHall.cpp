@@ -1,4 +1,5 @@
 #include "SignalHall.h"
+#include "IOVariables.h"
 #include "IOExtendedWorld.h"
 #include "Components/InputComponent.h"
 #include "SwitchLampActors.h"
@@ -15,6 +16,10 @@
 
 namespace
 {
+FString HallSlot(const UWorld* World)
+{
+	return TEXT("IOExtended_") + FPackageName::GetShortName(UIOExtendedWorld::MapId(World));
+}
 struct FHallState
 {
 	int32 Members = 0;
@@ -100,12 +105,12 @@ void ASignalHallController::RequestSwitch(bool bReset)
 void ASignalHallController::SaveHall()
 {
 	if (HasAuthority())
-		GetWorld()->GetSubsystem<UIOExtendedWorld>()->SaveIOSlot(TEXT("IOExtended_SignalHall"), 0);
+		GetWorld()->GetSubsystem<UIOExtendedWorld>()->SaveIOSlot(HallSlot(GetWorld()), 0);
 }
 void ASignalHallController::LoadHall()
 {
 	if (HasAuthority())
-		GetWorld()->GetSubsystem<UIOExtendedWorld>()->LoadIOSlot(TEXT("IOExtended_SignalHall"), 0);
+		GetWorld()->GetSubsystem<UIOExtendedWorld>()->LoadIOSlot(HallSlot(GetWorld()), 0);
 }
 
 void ASignalHallController::Probe()
@@ -171,13 +176,30 @@ void ASignalHallHUD::DrawHUD()
 	const FLinearColor Muted(0.42f, 0.58f, 0.60f);
 	const FLinearColor Accent(1.0f, 0.57f, 0.18f);
 	DrawRect(FLinearColor(0.012f, 0.026f, 0.032f, 0.96f), 0, 0, Canvas->ClipX, 94 * Scale);
-	DrawText(TEXT("IOExtended  /  Signal Hall"), Ink, Margin, 12 * Scale, GEngine->GetMediumFont(), 2.15f * Scale);
-	DrawText(TEXT("OnPressed  >  Hall.Lights  >  TurnOff"), Muted, Margin, 57 * Scale, GEngine->GetMediumFont(), 1.05f * Scale);
-	DrawText(FString::Printf(TEXT("%02d / %02d   LIT"), State.Lit, State.Members), Accent, Canvas->ClipX - 201 * Scale, 32 * Scale,
+	const bool FusePuzzle = GetWorld()->GetMapName().EndsWith(TEXT("FuseBox"));
+	FString Title=TEXT("IOExtended  /  Signal Hall");
+	FString Subtitle=TEXT("OnPressed  >  Hall.Lights  >  TurnOff");
+	FString Readout=FString::Printf(TEXT("%02d / %02d   LIT"), State.Lit, State.Members);
+	FString Controls=TEXT("[ E ]  Switch off      [ R ]  Restore      [ F5 / F9 ]  Save / Load (host)");
+	if (FusePuzzle)
+	{
+		Title=TEXT("IOExtended  /  Fuse Box");
+		Controls=TEXT("[ E ]  Insert fuse      [ R ]  Toggle power      [ F5 / F9 ]  Save / Load (host)");
+		TActorIterator<AIOVariables> Box(GetWorld());
+		FIOValue Fuses,Required,Power;
+		if (Box && Box->GetVariable(TEXT("Fuses"),Fuses) && Box->GetVariable(TEXT("Required"),Required) && Box->GetVariable(TEXT("PowerOn"),Power))
+		{
+			Subtitle=Power.BoolValue ? TEXT("Power ON   /   Fuse count enables the door") : TEXT("Power OFF   /   Interlock holds the door closed");
+			Readout=FString::Printf(TEXT("%d / %d   FUSES"),Fuses.IntValue,Required.IntValue);
+		}
+	}
+	DrawText(Title, Ink, Margin, 12 * Scale, GEngine->GetMediumFont(), 2.15f * Scale);
+	DrawText(Subtitle, Muted, Margin, 57 * Scale, GEngine->GetMediumFont(), 1.05f * Scale);
+	DrawText(Readout, Accent, Canvas->ClipX - 201 * Scale, 32 * Scale,
 			 GEngine->GetMediumFont(), 1.65f * Scale);
 	const float Bottom = Canvas->ClipY - 55 * Scale;
 	DrawRect(FLinearColor(0.012f, 0.026f, 0.032f, 0.96f), 0, Bottom, Canvas->ClipX, 55 * Scale);
-	DrawText(TEXT("[ E ]  Switch off      [ R ]  Restore      [ F5 / F9 ]  Save / Load (host)"), Ink, Margin, Bottom + 14 * Scale,
+	DrawText(Controls, Ink, Margin, Bottom + 14 * Scale,
 			 GEngine->GetMediumFont(), 1.12f * Scale);
 	DrawText(State.Door ? TEXT("Door   /   OPEN") : TEXT("Door   /   CLOSED"), Muted, Canvas->ClipX - 201 * Scale, Bottom + 14 * Scale,
 			 GEngine->GetMediumFont(), 1.12f * Scale);

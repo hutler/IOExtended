@@ -48,6 +48,12 @@ const TCHAR *Stage(EIOTraceStage S)
 {
 	switch (S)
 	{
+	case EIOTraceStage::RequestSent: return TEXT("Request sent");
+	case EIOTraceStage::ServerReceived: return TEXT("Server received");
+	case EIOTraceStage::Saved: return TEXT("Saved");
+	case EIOTraceStage::StateChanged: return TEXT("Changed");
+	case EIOTraceStage::Evaluated: return TEXT("Evaluated");
+	case EIOTraceStage::CellReady: return TEXT("Cell ready");
 	case EIOTraceStage::Output:
 		return TEXT("Output");
 	case EIOTraceStage::Scheduled:
@@ -120,9 +126,10 @@ void SIOTracePanel::Construct(const FArguments &)
 		Header->AddSlot().AutoWidth()[SNew(SBox).WidthOverride(
 			Width)[SNew(STextBlock).Text(Txt(Name)).ColorAndOpacity(FLinearColor(.62f, .72f, .75f))]];
 	};
-	Heading(65, TEXT("PIE time"));
+	Heading(65, TEXT("Session"));
+	Heading(114, TEXT("World"));
 	Heading(44, TEXT("Chain"));
-	Heading(82, TEXT("State"));
+	Heading(105, TEXT("State"));
 	Header->AddSlot().FillWidth(1)[SNew(STextBlock).Text(Txt(TEXT("Connection")))];
 	ChildSlot[SNew(SBorder).Padding(
 		10)[SNew(SVerticalBox) + SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)[Tools] +
@@ -149,6 +156,7 @@ void SIOTracePanel::Construct(const FArguments &)
 							return Txt(TEXT("Select a delivery to inspect its recipients and highlight its chain."));
 						const auto &E = Selected->First;
 						FString S = E.Route->WorldLabel + TEXT("   /   ") + Describe(E);
+						if (E.Receipt.IsValid()) S += TEXT("   /   Delivery ") + E.Receipt.ToString(EGuidFormats::Digits).Left(8);
 						if (!Selected->Targets.IsEmpty())
 							S += TEXT("\n") + FString::Join(Selected->Targets, TEXT(", "));
 						return Txt(S);
@@ -189,7 +197,7 @@ void SIOTracePanel::Rebuild()
 		{
 			const FString Search = FString::Printf(TEXT("#%llu %s %s %s %s %s"), R.Chain, *Describe(E), *E.Target, *E.Detail,
 												   Stage(E.Stage), *R.WorldLabel);
-			if (!Search.Contains(Filter))
+			if (!Search.Contains(Filter) && (!E.Receipt.IsValid() || !E.Receipt.ToString().Contains(Filter)) && !R.Origin.ToString().Contains(Filter))
 				continue;
 		}
 		FItem Line = Lines.IsEmpty() ? nullptr : Lines.Last();
@@ -218,7 +226,7 @@ void SIOTracePanel::Select(FItem Item, ESelectInfo::Type)
 	Chain = Item ? Item->First.Route->Chain : 0;
 	Edges.Reset();
 	for (const auto &E : Snapshot)
-		if (E.Route->Chain == Chain && E.Stage == EIOTraceStage::Delivered && E.Route->Start.IsSet() && E.End.IsSet())
+		if (E.Route->Chain == Chain && (!Item->First.Route->World.IsValid() || E.Route->World == Item->First.Route->World) && E.Route->Map == Item->First.Route->Map && E.Stage == EIOTraceStage::Delivered && E.Route->Start.IsSet() && E.End.IsSet())
 			Edges.Add(E);
 	UpdateHighlight(true);
 }
@@ -231,9 +239,10 @@ TSharedRef<ITableRow> SIOTracePanel::MakeRow(FItem Item, const TSharedRef<STable
 		Cells->AddSlot().AutoWidth().VAlign(
 			VAlign_Center)[SNew(SBox).WidthOverride(Width)[SNew(STextBlock).Text(Txt(S)).ColorAndOpacity(Color)]];
 	};
-	Column(65, FString::Printf(TEXT("%.3f s"), E.Time), FLinearColor(.73f, .78f, .8f));
+	Column(65, FString::Printf(TEXT("%.3f s"), E.SessionTime), FLinearColor(.73f, .78f, .8f));
+	Column(114,E.Route->WorldLabel,FLinearColor(.71f,.82f,.86f));
 	Column(44, FString::Printf(TEXT("#%llu"), E.Route->Chain), FLinearColor(.66f, .78f, .94f));
-	Column(82, Stage(E.Stage), Tint(E.Stage));
+	Column(105, Stage(E.Stage), Tint(E.Stage));
 	FString Summary = Describe(E);
 	if (Item->Targets.Num() > 1)
 		Summary += FString::Printf(TEXT("   × %d"), Item->Targets.Num());
@@ -262,7 +271,7 @@ UIOExtendedComponent *SIOTracePanel::FindSource() const
 								   ? Row.TargetName.ToString()
 								   : UWorld::RemovePIEPrefix(Row.DirectActor.ToSoftObjectPath().ToString());
 	if (Row.Output != R.Output || Row.Input != R.Input || Row.Address != R.AddressMode || AddressKey != R.AddressKey ||
-		Row.Parameter.Type != R.Value.Type || Argument(Row.Parameter) != Argument(R.Value) || Row.Delay != R.Delay ||
+		Row.Parameter.Type != R.Value.Type || (Row.bUseVariable ? R.VariableKey != UWorld::RemovePIEPrefix(Row.Variable.Container.ToSoftObjectPath().ToString())+TEXT("/")+Row.Variable.Name.ToString() : !R.VariableKey.IsEmpty() || Argument(Row.Parameter) != Argument(R.Value)) || Row.Delay != R.Delay ||
 		Row.MaxFires != R.Limit)
 		return nullptr;
 	return C;

@@ -14,11 +14,16 @@ public:
 	void Add(UIOExtendedComponent& Component);
 	void Remove(UIOExtendedComponent& Component);
 	void EndEndpoint(UIOExtendedComponent& Component, EEndPlayReason::Type Reason);
-	int32 Emit(UIOExtendedComponent& Source, FName Output);
+	int32 Emit(UIOExtendedComponent& Source, FName Output, FGuid RequestOrigin = {});
 	void FindTargets(const FIOExtendedConnection& Row, TArray<UIOExtendedComponent*>& Out) const;
 	#if WITH_EDITOR
 	TArray<FIOIndexedEndpoint> FindOfflineTargets(const FIOExtendedConnection* Filter = nullptr) const;
 #endif
+#if WITH_EDITOR
+	void TraceLogic(UIOExtendedComponent& Source, EIOTraceStage Stage, const FString& Detail);
+#endif
+	DECLARE_MULTICAST_DELEGATE_OneParam(FGlobalEvent, FName);
+	FGlobalEvent OnGlobalEvent;
 	static FString EndpointKey(const UIOExtendedComponent& Component);
 	static FString MapId(const UWorld* World);
 	UFUNCTION(BlueprintCallable, Category="I/O|Save") UIOExtendedSaveGame* CaptureIOSave();
@@ -34,6 +39,7 @@ private:
 		uint64 Batch = 0;
 #if WITH_EDITOR
 		TSharedPtr<const FIOTraceRoute> Trace;
+		bool WaitingForEndpoint = false;
 #endif
 		TWeakObjectPtr<UIOExtendedComponent> Receiver;
 		uint32 Registration = 0;
@@ -46,6 +52,7 @@ private:
 	void ReadState(UIOExtendedComponent& C, const FIOEndpointState& State);
 	FIOEndpointState WriteState(UIOExtendedComponent& C) const;
 	void ClearJobs();
+	bool RestoreSnapshot(const UIOExtendedSaveGame* Save, const FString& Context);
 	TMap<FName,TArray<TWeakObjectPtr<UIOExtendedComponent>>> Groups;
 	TMap<FString,TWeakObjectPtr<UIOExtendedComponent>> Live;
 	TArray<FIOIndexedEndpoint> Catalog;
@@ -55,6 +62,7 @@ private:
 	TArray<FString> Chain;
 #if WITH_EDITOR
 	uint64 CurrentTraceChain = 0;
+	FGuid CurrentTraceOrigin;
 	uint64 CurrentDelivery = 0;
 #endif
 	uint64 Sequence = 0;

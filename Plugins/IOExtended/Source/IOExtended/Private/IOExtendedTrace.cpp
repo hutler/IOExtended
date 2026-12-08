@@ -9,15 +9,23 @@ namespace
 TArray<FIOTraceEvent> History;
 uint64 Change = 0;
 uint64 NextChain = 0;
+double SessionStart = FPlatformTime::Seconds();
 constexpr int32 Capacity = 4096;
 } // namespace
 
 TSharedPtr<FIOTraceRoute> FIOExtendedTrace::Begin(UWorld *World, UIOExtendedComponent *Source, FName Output, uint64 Chain,
-												  uint64 Parent)
+												  uint64 Parent, FGuid Origin)
 {
 	if (!World || World->WorldType != EWorldType::PIE)
 		return nullptr;
 	auto Route = MakeShared<FIOTraceRoute>();
+	// Join by a transport/save GUID; world clocks and local job numbers can repeat.
+	if (!Chain && Origin.IsValid())
+	{
+		const int32 Previous = History.FindLastByPredicate([&](const auto& Event){ return Event.Route->Origin == Origin; });
+		if (Previous != INDEX_NONE) Chain = History[Previous].Route->Chain;
+	}
+	Route->Origin = Origin.IsValid() ? Origin : FGuid::NewGuid();
 	Route->Chain = Chain ? Chain : ++NextChain;
 	Route->ParentDelivery = Parent;
 	Route->World = World;
@@ -44,6 +52,7 @@ TSharedPtr<FIOTraceRoute> FIOExtendedTrace::Connection(const TSharedPtr<FIOTrace
 		return nullptr;
 	auto R = MakeShared<FIOTraceRoute>(*Source);
 	R->Row = Index;
+	if(Row.bUseVariable) R->VariableKey=UWorld::RemovePIEPrefix(Row.Variable.Container.ToSoftObjectPath().ToString())+TEXT("/")+Row.Variable.Name.ToString();
 	R->AddressMode = Row.Address;
 	R->AddressKey = Row.Address == EIOAddress::NamedGroup ? Row.TargetName.ToString()
 														  : UWorld::RemovePIEPrefix(Row.DirectActor.ToSoftObjectPath().ToString());
@@ -62,7 +71,7 @@ TSharedPtr<FIOTraceRoute> FIOExtendedTrace::Connection(const TSharedPtr<FIOTrace
 }
 
 void FIOExtendedTrace::Record(const TSharedPtr<const FIOTraceRoute> &Route, EIOTraceStage Stage, const FString &Detail,
-							  const UIOExtendedComponent *Target, const FString &Key, uint64 Delivery)
+							  const UIOExtendedComponent *Target, const FString &Key, uint64 Delivery, FGuid Receipt)
 {
 	if (!Route || !Route->World.IsValid())
 		return;
@@ -71,6 +80,8 @@ void FIOExtendedTrace::Record(const TSharedPtr<const FIOTraceRoute> &Route, EIOT
 	auto &E = History.AddDefaulted_GetRef();
 	E.Route = Route;
 	E.Time = Route->World->GetTimeSeconds();
+	E.SessionTime = FPlatformTime::Seconds() - SessionStart;
+	E.Receipt = Receipt;
 	E.Stage = Stage;
 	E.Detail = Detail;
 	E.Delivery = Delivery;
@@ -95,6 +106,7 @@ uint64 FIOExtendedTrace::Revision()
 void FIOExtendedTrace::Reset()
 {
 	History.Reset();
+	SessionStart = FPlatformTime::Seconds();
 	++Change;
 }
 #endif

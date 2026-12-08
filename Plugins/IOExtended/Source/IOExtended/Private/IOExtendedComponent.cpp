@@ -45,7 +45,17 @@ void UIOExtendedComponent::RequestOwnedOutput(FName Output)
 	if (GetWorld()->GetNetMode() != NM_Client)
 		EmitOutput(Output);
 	else if (GetIsReplicated() && GetOwner()->GetRemoteRole() == ROLE_Authority && GetOwner()->HasLocalNetOwner())
+	{
+#if WITH_EDITOR
+		if (auto Request = FIOExtendedTrace::Begin(GetWorld(),this,Output,0,0))
+		{
+			FIOExtendedTrace::Record(Request,EIOTraceStage::RequestSent,TEXT("Owned endpoint / reliable server RPC"));
+			ServerRequestTracedOutput(Output,Request->Origin);
+			return;
+		}
+#endif
 		ServerRequestOutput(Output);
+	}
 #if WITH_EDITOR
 	else
 		FIOExtendedTrace::Record(FIOExtendedTrace::Begin(GetWorld(),this,Output,0,0), EIOTraceStage::Skipped, TEXT("Request requires a locally owned replicated endpoint"));
@@ -57,6 +67,21 @@ void UIOExtendedComponent::ServerRequestOutput_Implementation(FName Output)
 	if (ClientRequestableOutputs.Contains(Output))
 		EmitOutput(Output);
 }
+
+#if WITH_EDITOR
+void UIOExtendedComponent::ServerRequestTracedOutput_Implementation(FName Output, FGuid RequestOrigin)
+{
+	const auto Request = FIOExtendedTrace::Begin(GetWorld(),this,Output,0,0,RequestOrigin);
+	FIOExtendedTrace::Record(Request,EIOTraceStage::ServerReceived,TEXT("Received on owning connection"));
+	if (!ClientRequestableOutputs.Contains(Output) || !IsRegistered())
+	{
+		FIOExtendedTrace::Record(Request,EIOTraceStage::Skipped,TEXT("Output disallowed or endpoint unregistered"));
+		return;
+	}
+	if (auto* Registry=GetWorld()->GetSubsystem<UIOExtendedWorld>())
+		Registry->Emit(*this,Output,Request ? Request->Origin : FGuid());
+}
+#endif
 
 void UIOExtendedComponent::NotifyRemoteInput_Implementation(FName Input, FIOValue Value)
 {
@@ -160,6 +185,12 @@ void UIOExtendedComponent::CheckForErrors()
 				Entry->AddToken(FUObjectToken::Create(Related));
 			}
 		};
+		if(Row.bUseVariable)
+		{
+			FIOValue Value; FString Error;
+			if (!Row.Variable.Read(GetWorld(),Value,Error) || Value.Type!=Row.Parameter.Type)
+				Report(EMessageSeverity::Error,Error.IsEmpty()?TEXT("Variable type does not match input"):Error,nullptr);
+		}
 		if (Row.Output.IsNone() || !Outputs.Contains(Row.Output))
 		{
 			Report(EMessageSeverity::Error, FString::Printf(TEXT("Unknown output '%s'."), *Row.Output.ToString()), nullptr);

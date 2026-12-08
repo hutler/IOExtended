@@ -31,7 +31,22 @@ FString Canonical(FString Path)
 FString RowIdentity(const FIOExtendedConnection &Row, TMap<FString, int32> &Occurrences)
 {
 	FString Properties;
-	FIOExtendedConnection::StaticStruct()->ExportText(Properties, &Row, nullptr, nullptr, PPF_None, nullptr);
+	// Keep the v0.2/v0.3 text signature for literal rows so saved fire counts survive upgrades.
+	auto* Struct=FIOExtendedConnection::StaticStruct();
+	if (Row.bUseVariable)
+		Struct->ExportText(Properties,&Row,nullptr,nullptr,PPF_None,nullptr);
+	else
+	{
+		TArray<FString> Fields;
+		for (TFieldIterator<FProperty> It(Struct); It; ++It)
+		{
+			if (It->GetFName()==GET_MEMBER_NAME_CHECKED(FIOExtendedConnection,bUseVariable)) break;
+			FString Text;
+			if (It->ShouldPort(PPF_None) && It->ExportText_InContainer(0,Text,&Row,nullptr,nullptr,PPF_Delimited,nullptr))
+				Fields.Add(It->GetName()+TEXT("=")+Text);
+		}
+		Properties=TEXT("(")+FString::Join(Fields,TEXT(","))+TEXT(")");
+	}
 	const FString Signature = FGuid::NewDeterministicGuid(Canonical(Properties)).ToString();
 	return Signature + TEXT("/") + FString::FromInt(Occurrences.FindOrAdd(Signature)++);
 }
@@ -44,6 +59,22 @@ bool MatchesAddress(const FIOIndexedEndpoint &E, const FIOExtendedConnection &Ro
 		return false;
 	return Canonical(E.ActorPath.ToString()) == Canonical(Row.DirectActor.ToSoftObjectPath().ToString());
 }
+#if WITH_EDITOR
+TSharedPtr<FIOTraceRoute> SavedRoute(UWorld* World, const FIOSavedDelivery& Data, uint64 Batch)
+{
+	auto Route = FIOExtendedTrace::Begin(World,nullptr,Data.TraceOutput,0,0,Data.TraceOrigin);
+	if (Route)
+	{
+		Route->Source = Data.TraceSender.IsEmpty() ? Data.Source : Data.TraceSender;
+		Route->Address = Data.TraceAddress.IsEmpty() ? Data.Key : Data.TraceAddress;
+		Route->Input = Data.Input;
+		Route->Value = Data.Value;
+		Route->Batch = Batch;
+		if (Data.HasTraceStart) Route->Start = Data.TraceStart;
+	}
+	return Route;
+}
+#endif
 } // namespace
 
 FString UIOExtendedWorld::MapId(const UWorld *World)
@@ -135,9 +166,18 @@ void UIOExtendedWorld::Activate(FString Key)
 	if (Dormant.RemoveAndCopyValue(Key, State))
 		ReadState(*C, State);
 	TArray<uint64> Ready;
-	for (const auto &Pair : Jobs)
-		if (Pair.Value.Due && Pair.Value.Data.Key == Key)
-			Ready.Add(Pair.Key);
+	for (auto &Pair : Jobs)
+	{
+		if (Pair.Value.Data.Key != Key) continue;
+#if WITH_EDITOR
+		if (Pair.Value.WaitingForEndpoint)
+		{
+			Pair.Value.WaitingForEndpoint=false;
+			FIOExtendedTrace::Record(Pair.Value.Trace,EIOTraceStage::CellReady,TEXT("Streamed endpoint registered and begun play"),C,Key,Pair.Key,Pair.Value.Data.TraceReceipt);
+		}
+#endif
+		if (Pair.Value.Due) Ready.Add(Pair.Key);
+	}
 	Ready.Sort();
 	for (uint64 Id : Ready)
 		Dispatch(Id);
@@ -219,10 +259,17 @@ TArray<FIOIndexedEndpoint> UIOExtendedWorld::FindOfflineTargets(const FIOExtende
 }
 #endif
 
-int32 UIOExtendedWorld::Emit(UIOExtendedComponent &Source, FName Output)
+#if WITH_EDITOR
+void UIOExtendedWorld::TraceLogic(UIOExtendedComponent& Source,EIOTraceStage Stage,const FString& Detail)
+{
+	FIOExtendedTrace::Record(FIOExtendedTrace::Begin(GetWorld(),&Source,NAME_None,CurrentTraceChain,CurrentDelivery,CurrentTraceOrigin),Stage,Detail);
+}
+#endif
+
+int32 UIOExtendedWorld::Emit(UIOExtendedComponent &Source, FName Output, FGuid RequestOrigin)
 {
 #if WITH_EDITOR
-	const auto Trace = FIOExtendedTrace::Begin(GetWorld(), &Source, Output, CurrentTraceChain, CurrentDelivery);
+	const auto Trace = FIOExtendedTrace::Begin(GetWorld(), &Source, Output, RequestOrigin.IsValid() ? 0 : CurrentTraceChain, CurrentDelivery, RequestOrigin.IsValid() ? RequestOrigin : CurrentTraceOrigin);
 	FIOExtendedTrace::Record(Trace, EIOTraceStage::Output);
 	bool bMatchedRow = false;
 #endif
@@ -265,6 +312,22 @@ int32 UIOExtendedWorld::Emit(UIOExtendedComponent &Source, FName Output)
 #endif
 			continue;
 		}
+		FIOValue Parameter=Row.Parameter;
+		if (Row.bUseVariable)
+		{
+			FString Reason;
+			if (!Row.Variable.Read(GetWorld(),Parameter,Reason) || Parameter.Type!=Row.Parameter.Type)
+			{
+				if(Reason.IsEmpty()) Reason=TEXT("Variable type does not match input");
+#if WITH_EDITOR
+				FIOExtendedTrace::Record(RowTrace,EIOTraceStage::Skipped,Reason);
+#endif
+				continue;
+			}
+#if WITH_EDITOR
+			if(RowTrace) RowTrace->Value=Parameter;
+#endif
+		}
 		const int32 Before = Accepted.Num();
 		TSet<FString> Seen;
 		auto Enqueue = [&](const FString &Key, UIOExtendedComponent *C, bool Wait) {
@@ -274,15 +337,30 @@ int32 UIOExtendedWorld::Emit(UIOExtendedComponent &Source, FName Output)
 			J.Data.Key = Key;
 			J.Data.Source = Origin;
 			J.Data.Input = Row.Input;
-			J.Data.Value = Row.Parameter;
+			J.Data.Value = Parameter;
 			J.Data.Remaining = FMath::Max(0.f, Row.Delay);
 			J.Data.WaitForCell = Wait;
 			J.Receiver = C;
 			J.Registration = C ? C->Registration : 0;
 #if WITH_EDITOR
 			J.Trace = RowTrace;
+			if (RowTrace)
+			{
+				J.Data.TraceOrigin = RowTrace->Origin;
+				J.Data.TraceReceipt = FGuid::NewGuid();
+				J.Data.TraceSender = RowTrace->Source;
+				J.Data.TraceOutput = RowTrace->Output;
+				J.Data.TraceAddress = RowTrace->Address;
+				J.Data.HasTraceStart = RowTrace->Start.IsSet();
+				if (J.Data.HasTraceStart) J.Data.TraceStart = *RowTrace->Start;
+				if (Wait && !C)
+				{
+					J.WaitingForEndpoint = true;
+					FIOExtendedTrace::Record(RowTrace,EIOTraceStage::Waiting,TEXT("Indexed target / cell unloaded"),nullptr,Key,Id,J.Data.TraceReceipt);
+				}
+			}
 			if (J.Data.Remaining > 0)
-				FIOExtendedTrace::Record(RowTrace, EIOTraceStage::Scheduled, FString::Printf(TEXT("Delay %.2f s"), J.Data.Remaining), C, Key, Id);
+				FIOExtendedTrace::Record(RowTrace, EIOTraceStage::Scheduled, FString::Printf(TEXT("Delay %.2f s"), J.Data.Remaining), C, Key, Id, J.Data.TraceReceipt);
 #endif
 			Accepted.Add(Id);
 		};
@@ -375,11 +453,17 @@ void UIOExtendedWorld::Dispatch(uint64 Id)
 		if (!C || !C->IsRegistered() || !C->GetOwner()->HasActorBegunPlay() || Dormant.Contains(Found->Data.Key))
 		{
 #if WITH_EDITOR
-			FIOExtendedTrace::Record(Found->Trace, EIOTraceStage::Waiting, TEXT("Waiting for cell / endpoint readiness"), C, Found->Data.Key, Id);
+			if (!Found->WaitingForEndpoint)
+				FIOExtendedTrace::Record(Found->Trace,EIOTraceStage::Waiting,TEXT("Waiting for cell / endpoint readiness"),C,Found->Data.Key,Id,Found->Data.TraceReceipt);
+			Found->WaitingForEndpoint = true;
 #endif
 			return;
 		}
 	}
+#if WITH_EDITOR
+	if (Found->WaitingForEndpoint && C)
+		FIOExtendedTrace::Record(Found->Trace,EIOTraceStage::CellReady,TEXT("Streamed endpoint ready"),C,Found->Data.Key,Id,Found->Data.TraceReceipt);
+#endif
 	FJob J = MoveTemp(*Found);
 	Jobs.Remove(Id); // Consume before any Blueprint callback can re-enter delivery.
 	if (!C || !C->IsRegistered() || (!J.Data.WaitForCell && C->Registration != J.Registration) || !IsValid(C->GetOwner()) ||
@@ -398,8 +482,9 @@ void UIOExtendedWorld::Dispatch(uint64 Id)
 #if WITH_EDITOR
 	// Record entry before callbacks. A synchronous relay inherits this delivery even after a timer.
 	TGuardValue<uint64> ChainScope(CurrentTraceChain, J.Trace ? J.Trace->Chain : 0);
+	TGuardValue<FGuid> OriginScope(CurrentTraceOrigin, J.Trace ? J.Trace->Origin : FGuid());
 	TGuardValue<uint64> DeliveryScope(CurrentDelivery, Id);
-	FIOExtendedTrace::Record(J.Trace, EIOTraceStage::Delivered, {}, C, J.Data.Key, Id);
+	FIOExtendedTrace::Record(J.Trace, EIOTraceStage::Delivered, {}, C, J.Data.Key, Id, J.Data.TraceReceipt);
 #endif
 	const uint32 Generation = C->Registration;
 	if (C->bNotifyRemoteClients && C->GetOwner()->GetIsReplicated() && GetWorld()->GetNetMode() != NM_Standalone)
@@ -477,6 +562,11 @@ UIOExtendedSaveGame *UIOExtendedWorld::CaptureIOSave()
 
 bool UIOExtendedWorld::RestoreIOSave(const UIOExtendedSaveGame *Save)
 {
+	return RestoreSnapshot(Save,TEXT("Memory snapshot"));
+}
+
+bool UIOExtendedWorld::RestoreSnapshot(const UIOExtendedSaveGame *Save,const FString& Context)
+{
 	if (!Save || Save->Format != 1 || Save->Map != MapId(GetWorld()) || GetWorld()->GetNetMode() == NM_Client || InDelivery ||
 		!Chain.IsEmpty())
 		return false;
@@ -516,21 +606,25 @@ bool UIOExtendedWorld::RestoreIOSave(const UIOExtendedSaveGame *Save)
 		J.Batch = Id;
 		J.Data = Data;
 #if WITH_EDITOR
-		if (auto Restored = FIOExtendedTrace::Begin(GetWorld(), nullptr, NAME_None, 0, 0))
+		if (auto Restored = SavedRoute(GetWorld(),Data,Id))
 		{
-			Restored->Source = TEXT("SaveGame");
-			Restored->Address = Data.Key;
-			Restored->Input = Data.Input;
-			Restored->Value = Data.Value;
-			Restored->Batch = Id;
+			J.Data.TraceOrigin = Restored->Origin;
+			if (!J.Data.TraceReceipt.IsValid()) J.Data.TraceReceipt = FGuid::NewGuid();
 			J.Trace = Restored;
-			FIOExtendedTrace::Record(J.Trace, EIOTraceStage::Restored, FString::Printf(TEXT("Remaining %.2f s"), Data.Remaining), nullptr, Data.Key, Id);
+			FIOExtendedTrace::Record(J.Trace, EIOTraceStage::Restored, FString::Printf(TEXT("%s / %.2f s remaining"), *Context, Data.Remaining), nullptr, Data.Key, Id, J.Data.TraceReceipt);
 		}
 #endif
 		J.Receiver = Live.FindRef(Data.Key);
 		J.Registration = J.Receiver.IsValid() ? J.Receiver->Registration : 0;
 		// An explicitly identified actor may respawn after loading the slot.
 		J.Data.WaitForCell |= !J.Receiver.IsValid() || Dormant.Contains(Data.Key);
+#if WITH_EDITOR
+		if (J.Trace && !J.Receiver.IsValid() && J.Data.WaitForCell)
+		{
+			J.WaitingForEndpoint = true;
+			FIOExtendedTrace::Record(J.Trace,EIOTraceStage::Waiting,TEXT("Restored queue / endpoint offline"),nullptr,Data.Key,Id,J.Data.TraceReceipt);
+		}
+#endif
 		Schedule(Id);
 	}
 	return true;
@@ -539,11 +633,16 @@ bool UIOExtendedWorld::RestoreIOSave(const UIOExtendedSaveGame *Save)
 bool UIOExtendedWorld::SaveIOSlot(const FString &Slot, int32 UserIndex)
 {
 	auto *Save = CaptureIOSave();
-	return Save && !Slot.IsEmpty() && UGameplayStatics::SaveGameToSlot(Save, Slot, UserIndex);
+	if (!Save || Slot.IsEmpty() || !UGameplayStatics::SaveGameToSlot(Save,Slot,UserIndex)) return false;
+#if WITH_EDITOR
+	for (const auto& D : Save->Pending)
+		FIOExtendedTrace::Record(SavedRoute(GetWorld(),D,0),EIOTraceStage::Saved,FString::Printf(TEXT("Slot %s / %.2f s remaining"),*Slot,D.Remaining),nullptr,D.Key,0,D.TraceReceipt);
+#endif
+	return true;
 }
 bool UIOExtendedWorld::LoadIOSlot(const FString &Slot, int32 UserIndex)
 {
-	return !Slot.IsEmpty() && RestoreIOSave(Cast<UIOExtendedSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, UserIndex)));
+	return !Slot.IsEmpty() && RestoreSnapshot(Cast<UIOExtendedSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, UserIndex)), TEXT("Slot ")+Slot);
 }
 void UIOExtendedWorld::ClearJobs()
 {

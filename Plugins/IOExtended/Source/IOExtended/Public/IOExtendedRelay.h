@@ -19,4 +19,5 @@ protected:
 	void ReceiveInput(FName Input);
 	UFUNCTION(BlueprintNativeEvent, Category="I/O")
 	void Trigger();
+	UPROPERTY(EditAnywhere, SaveGame, BlueprintReadOnly, Category="I/O") bool bEnabled = true;
 };

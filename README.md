@@ -1,64 +1,35 @@
+![Signal Hall engineers at the switchboard](docs/media/signal-engineers.png)
+
 # IOExtended
 
-Wire actors together in an Unreal Engine level. A switch can turn off twenty lights with one connection, then trigger a relay to open a door 0.6 seconds later. Designers choose the recipients, inputs and timing in the level editor.
+Wire actors together in the Unreal level editor. A single switch in Signal Hall turns off twenty amber lamps and starts a relay. The door opens 0.6 seconds later. Each connection has an input, a recipient, a value, a delay and an optional fire limit.
 
-**Unreal Engine 5.8.4 · Windows x64 · v0.3.0**
+**Unreal Engine 5.8.4 · Windows x64 · v0.4.0 · MIT**
 
-[Download the prebuilt plugin](https://github.com/hutler/IOExtended/releases/download/v0.3.0/IOExtended-0.3.0-UE5.8.4-Win64.zip) · [English guide (PDF)](docs/IOExtended-Guide-EN.pdf) · [Русская версия](README.ru.md)
+[Download the prebuilt plugin](https://github.com/hutler/IOExtended/releases/download/v0.4.0/IOExtended-0.4.0-UE5.8.4-Win64.zip) · [Documentation](docs/README.md) · [Русская версия](README.ru.md)
 
-![Pressing E turns off all twenty amber lamps. The door stays closed during the 0.6-second relay delay, then slides open. The blue control lamp stays lit.](docs/media/signal-hall-relay.gif)
+![Signal Hall in play. E extinguishes the amber lamps, the blue control light stays lit, then the relay opens the door.](docs/media/signal-hall-relay.gif)
 
-## Install in a Blueprint project
+## Install and try it
 
-1. Close the editor. Download the **prebuilt plugin** above and extract it into the `Plugins` folder next to your `.uproject` file. Create the folder if needed.
-2. The resulting path should be `MyProject/Plugins/IOExtended/IOExtended.uplugin`.
-3. Open the project in UE 5.8.4 and choose **Window → IOExtended**. Select a level actor that has an **IOExtended Component** to see its connections.
+1. Close the editor. Extract the Win64 ZIP into the `Plugins` folder next to your `.uproject`. The descriptor should be at `YourProject/Plugins/IOExtended/IOExtended.uplugin`.
+2. Open the project in UE 5.8.4. Add an **IOExtended Component** to a Blueprint or place an **I/O Relay** in your level. Select the actor and open **Window → IOExtended**.
+3. To explore the wired example, open this repository’s `IOExtendedDemo.uproject` and play **SignalHall**. Press **E** to operate the switch, **R** to reset, **F5 / F9** to save and load on the host. A standalone build of the original hall is also available. [Windows demo](https://github.com/hutler/IOExtended/releases/download/v0.2.0/SignalHall-0.2.0-Win64.zip)
 
-The Win64 archive was tested in an empty Blueprint project with C++ compilation disabled. For a C++ build, the [source plugin](https://github.com/hutler/IOExtended/releases/download/v0.3.0/IOExtended-0.3.0-Source.zip) is also available.
+The plugin ZIP contains the runtime and editor modules. The example maps live in the demo project. [Plugin source ZIP](https://github.com/hutler/IOExtended/releases/download/v0.4.0/IOExtended-0.4.0-Source.zip) · [Release and checksums](https://github.com/hutler/IOExtended/releases/tag/v0.4.0)
 
-To build the switch, lamps and delayed door in your own Blueprint project, follow the [step-by-step tutorial (PDF, in Russian)](docs/IOExtended-Getting-Started-RU.pdf).
+## Build a puzzle with variables
 
-## Try Signal Hall
+Place **I/O Variables** in the level. Give it an integer called `Fuses` and a boolean called `PowerOn`. A pickup calls `Add.Fuses(1)`. **I/O Compare** checks the required count and **I/O Boolean Gate** checks the power. Connect the gate’s `True` output to the door’s `SetOpen(true)`. Open `/Game/Maps/FuseBox` in the demo project to try it. Press **E** three times to install fuses, then **R** to switch on the power and open the door. Press **R** again to cut power and close it. [Build the fuse-box puzzle and explore all 16 actors](docs/logic.md)
 
-[Download the standalone Windows demo](https://github.com/hutler/IOExtended/releases/download/v0.2.0/SignalHall-0.2.0-Win64.zip), extract the whole archive and launch `SignalHall/IOExtendedDemo.exe`. To inspect the setup in the editor, open this repository’s `IOExtendedDemo.uproject` and press **Play**.
+## Follow a signal through PIE
 
-| Before pressing E | After pressing E |
-| --- | --- |
-| ![Twenty amber lamps lit, door closed](docs/media/hall-on.png) | ![Hall dark, blue control lamp lit, door open](docs/media/hall-off.png) |
+Open **Window → IOExtended Trace**. Press **E**, then **R** before the relay delay expires. Select the last `SetOpen(true)` delivery to see which press opened the door. The same panel follows an owned client request onto the server and a pending delivery from a save slot to a newly streamed lamp. [Trace walkthroughs and PIE captures](docs/trace.md)
 
-**E** turns off the twenty amber lamps. The blue control lamp stays lit, and a relay opens the door after **0.6 seconds**. **R** restores the lights and closes the door. **F5 / F9** save and load the host’s state.
+## Guides
 
-## Trace a delayed signal in PIE
+- **First connection** · Wire a switch, two lamps and a delayed door. [Illustrated guide in English (PDF)](docs/IOExtended-Guide-EN.pdf) · [Практикум на русском (PDF)](docs/IOExtended-Getting-Started-RU.pdf)
+- **Variables and debugging** · Reproduce the fuse puzzle, network request and streamed delivery. [Field guide (PDF)](docs/IOExtended-Logic-and-Trace-EN.pdf)
+- **Runtime integration** · Configure multiplayer ownership, save slots and World Partition endpoints. [English](docs/runtime.en.md) · [Русский](docs/runtime.md)
 
-Open **Window → IOExtended Trace** or click **Trace** in IOExtended. In the Signal Hall map, press **E** and then **R** within the relay’s 0.6-second delay. All twenty lamps come back on, and the door opens a moment later.
-
-![Trace shows the reset delivering SetOpen(false) and the original press delivering SetOpen(true) after the timer.](docs/media/trace-rapid-reset.png)
-
-Select the last `Relay.Then → Door.SetOpen(true)` delivery. Its chain number takes you back to the original press. The viewport highlights the recorded switch-to-lamp and switch-to-relay paths in teal and the nested relay-to-door path in amber. **Open connection** selects the source row in the level. Select a group delivery to see its recipients.
-
-![Three frames from the rapid E then R test in Signal Hall, ending with all twenty lamps lit and the door open.](docs/media/trace-rapid-reset.gif)
-
-Trace keeps up to 4,096 recent events in the editor process. The history remains available after stopping PIE until the next session. **Freeze** holds the displayed snapshot while gameplay continues. Filter by actor, port, chain number or reason. **Skipped** explains rejected deliveries, including spent fire limits, missing ports and parameter type mismatches. **Waiting** identifies a delivery held for a streamed endpoint.
-
-## Wire your first switch
-
-1. Add an **IOExtended Component** to a switch Blueprint. Declare `OnPressed` in **Outputs** and call **Emit Output** with that name when the player uses the switch.
-2. Add the component to a lamp. Declare `TurnOff` in **Inputs**, bind **On Input Received** to turn off its light, and give the placed lamp a **Target Name** of `Hall.Lights`.
-3. Select the switch. In **Window → IOExtended → Outputs**, choose **+ Add** and set the row to `OnPressed → Named group → Hall.Lights → TurnOff`. Duplicate the lamp to add another member. Use **Direct actor** for a single instance.
-
-![The Outputs panel showing the switch connected to the Hall.Lights group](docs/media/connections.png)
-
-## Runtime features
-
-| Feature | What it gives a level designer |
-| --- | --- |
-| **I/O Relay** | Place a relay and connect `Trigger → Then`. Set delays and fire limits on its outgoing connections, or override `Trigger` in a Blueprint subclass. |
-| **Multiplayer** | A player can request an allowed output on an owned actor. The server executes the connections. Replicated properties give late joiners the current lamp and door states. |
-| **SaveGame** | Restore per-connection fire counts, pending deliveries, remaining delay and opted-in actor properties. |
-| **World Partition** | Build a map index and send to a group or direct actor while its cell is unloaded. Delivery waits until the recipient is ready. |
-
-The illustrated guide includes the complete Signal Hall wiring, Blueprint setup, multiplayer ownership, save slots, World Partition indexing and the commands used to test the release. [Read online](docs/runtime.en.md) · [English PDF](docs/IOExtended-Guide-EN.pdf) · [Русский PDF](docs/IOExtended-Guide-RU.pdf) · [Release files and checksums](https://github.com/hutler/IOExtended/releases/tag/v0.3.0)
-
-![Two engineers operating the Signal Hall switchboard](docs/media/signal-engineers.png)
-
-IOExtended is an independent plugin inspired by [ActorIO](https://github.com/HorizonGamesRoland/ActorIO) and [Joe Wintergreen’s article on I/O systems for level scripting](https://www.joewintergreen.com/i-o-systems-for-level-scripting/). The original project and documentation are distributed under the [MIT license](LICENSE). Unreal Engine is licensed separately by Epic Games.
+IOExtended is an independent plugin inspired by ActorIO and Joe Wintergreen’s work on level scripting. Original project code and documentation are MIT licensed. Unreal Engine is licensed separately by Epic Games. [ActorIO](https://github.com/HorizonGamesRoland/ActorIO) · [Joe Wintergreen’s article](https://www.joewintergreen.com/i-o-systems-for-level-scripting/) · [MIT license](LICENSE)

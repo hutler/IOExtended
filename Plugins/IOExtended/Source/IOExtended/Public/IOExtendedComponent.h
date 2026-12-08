@@ -4,6 +4,7 @@
 #include "IOExtendedComponent.generated.h"
 
 class AActor;
+class AIOVariables;
 class UIOExtendedWorld;
 
 UENUM(BlueprintType)
@@ -17,16 +18,25 @@ struct IOEXTENDED_API FIOValue
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="I/O")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category="I/O")
 	EIOValueType Type = EIOValueType::None;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="I/O", meta=(EditCondition="Type == EIOValueType::Bool", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category="I/O", meta=(EditCondition="Type == EIOValueType::Bool", EditConditionHides))
 	bool BoolValue = false;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="I/O", meta=(EditCondition="Type == EIOValueType::Integer", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category="I/O", meta=(EditCondition="Type == EIOValueType::Integer", EditConditionHides))
 	int32 IntValue = 0;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="I/O", meta=(EditCondition="Type == EIOValueType::Float", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category="I/O", meta=(EditCondition="Type == EIOValueType::Float", EditConditionHides))
 	float FloatValue = 0;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="I/O", meta=(EditCondition="Type == EIOValueType::Name", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, SaveGame, Category="I/O", meta=(EditCondition="Type == EIOValueType::Name", EditConditionHides))
 	FName NameValue;
+};
+
+USTRUCT(BlueprintType)
+struct IOEXTENDED_API FIOVariableRef
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Variable") TSoftObjectPtr<AIOVariables> Container;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Variable") FName Name;
+	bool Read(const UWorld* World, FIOValue& Out, FString& Error) const;
 };
 
 USTRUCT(BlueprintType)
@@ -51,6 +61,8 @@ struct IOEXTENDED_API FIOExtendedConnection
 	/** Zero means unlimited. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="I/O", meta=(ClampMin="0"))
 	int32 MaxFires = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="I/O") bool bUseVariable = false;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="I/O", meta=(EditCondition="bUseVariable")) FIOVariableRef Variable;
 
 	bool Serialize(FArchive& Ar);
 	void PostSerialize(const FArchive& Ar);
@@ -132,6 +144,9 @@ protected:
 private:
 	friend class UIOExtendedWorld;
 	UFUNCTION(Server,Reliable) void ServerRequestOutput(FName Output);
+#if WITH_EDITOR
+	UFUNCTION(Server,Reliable) void ServerRequestTracedOutput(FName Output, FGuid RequestOrigin);
+#endif
 	UFUNCTION(NetMulticast,Reliable) void NotifyRemoteInput(FName Input, FIOValue Value);
 	uint32 Registration = 0;
 	FName RegisteredName;
