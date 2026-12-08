@@ -1,18 +1,30 @@
 # IOExtended documentation
 
-Use the prebuilt Win64 plugin with Unreal Engine 5.8.4. The example project in this repository contains the SwitchLamp, SignalHall, FuseBox and PartitionDelivery maps. [Installation](../README.md#install-and-try-it) · [Установка на русском](../README.ru.md)
+[Install in Unreal Engine 5.8.4](../README.md#install) · [Установка на русском](../README.ru.md#установка)
 
-## Getting started
+## Plugin reference
 
-- **Build your first connection.** Add a component to your switch, declare an output and connect it to a lamp. The illustrated guides cover named groups, delays and the Signal Hall wiring. [English PDF](IOExtended-Guide-EN.pdf) · [Русский PDF](IOExtended-Guide-RU.pdf)
-- **Build a level from scratch.** The 11-page Russian tutorial walks through an empty Blueprint project, two switchable lamps, a control lamp, a relay and a door. [Первый уровень с IOExtended (PDF)](IOExtended-Getting-Started-RU.pdf)
+- **Connections and ports.** Set up an I/O component, define inputs and outputs, and configure a connection on a placed actor. [Illustrated guide in English (PDF)](IOExtended-Guide-EN.pdf) · [Руководство на русском (PDF)](IOExtended-Guide-RU.pdf)
+- **Logic and state.** Find the ports of all 16 built-in actors, the supported variable operations, and when a delayed connection samples its value. [Logic actors and variables](logic.md)
+- **Runtime.** Configure client ownership, choose which state to save and build a World Partition endpoint index. [English](runtime.en.md) · [Русский](runtime.md)
+- **Trace.** Read the history, inspect skip reasons and trace a signal across PIE worlds or a map reload. [Trace reference](trace.md)
 
-## Level logic
+## Tutorials in PDF
 
-- **Configure the fuse-box puzzle.** Set up typed variables, compare two values, combine conditions and connect the result to a door. Includes the input and output names for every built-in actor. [Logic actors and variables](logic.md)
-- **Debug in PIE.** Follow a rapid reset, a client request and a delivery that crosses a save and a cell load. [Trace walkthrough](trace.md) · [Logic and Trace field guide (PDF)](IOExtended-Logic-and-Trace-EN.pdf)
+- [Первый уровень с IOExtended (русский, 11 страниц)](IOExtended-Getting-Started-RU.pdf) walks through an empty Blueprint project, its first connection and a delayed relay.
+- [Logic and Trace field guide (English)](IOExtended-Logic-and-Trace-EN.pdf) covers typed conditions and signal tracing with captured PIE sessions.
 
-## Runtime integration
+## Example projects
 
-- **Multiplayer, SaveGame and World Partition.** Find the Blueprint calls for owned requests and save slots, build an endpoint index and run the runtime checks. [English](runtime.en.md) · [Русский](runtime.md)
-- **Distribution.** Download the binary or source plugin and verify the checksum. [GitHub releases](https://github.com/hutler/IOExtended/releases)
+Each repository contains a runnable Unreal project, its map and a walkthrough. Install the plugin version named in that project’s README.
+
+- [SwitchLamp](https://github.com/hutler/IOExtended-SwitchLamp) — address a single actor through a direct reference.
+- [Signal Hall](https://github.com/hutler/IOExtended-SignalHall) — try named groups, delays and client-to-server routing.
+- [FuseBox](https://github.com/hutler/IOExtended-FuseBox) — combine typed variables, a comparison and a boolean gate.
+- [PartitionDelivery](https://github.com/hutler/IOExtended-PartitionDelivery) — follow a saved command into a streamed cell.
+
+## Project
+
+[Releases and checksums](https://github.com/hutler/IOExtended/releases) · [MIT license](../LICENSE) · [Artwork credits](media/ARTWORK.md)
+
+IOExtended is an independent plugin. ActorIO and Joe Wintergreen’s writing informed its approach to level scripting. [ActorIO](https://github.com/HorizonGamesRoland/ActorIO) · [I/O systems for level scripting](https://www.joewintergreen.com/i-o-systems-for-level-scripting/)

@@ -4,11 +4,9 @@
 
 ## Multiplayer
 
-In Signal Hall, the player's switch action runs through their PlayerController. Its replicated IOExtended component exposes two allowed outputs, `Use` and `Restore`. The host accepts a request, runs the switch connections and changes the lamps and door on the server.
-
 - **Emit Output** runs gameplay connections on the server or in standalone. A client call returns 0.
 - For player actions, use a replicated actor owned by that player. Declare an output in both **Outputs** and **Client Requestable Outputs**, then call **Request Owned Output**. The server reads recipients, inputs and values from its connection rows. Check interaction distance and gameplay permissions in your server logic.
-- Replicate the recipient's durable state. The demo uses RepNotify on `bLit` and `bOpen`. Late joiners see the current lighting and door position.
+- Replicate the recipient's durable state. RepNotify properties let late joiners see a receiver’s current state.
 - For a one-shot effect, enable **Notify Remote Clients** on a replicated receiver and bind **On Remote Input**. Clients for which that actor is relevant at delivery receive the notification.
 
 ## SaveGame
@@ -36,17 +34,4 @@ Recipients are fixed at emission. A lamp added to the group later receives subse
 
 ## Verification
 
-Run **IOExtended** under **Session Frontend → Automation**. The full demo project has five tests covering connections and undo/redo, addressing, typed values, cycles, and the SwitchLamp and SignalHall maps in PIE. An empty project with the prebuilt plugin has two tests, **IOExtended.Editor.Connections** and **IOExtended.Runtime.Delivery**.
-
-Run PowerShell from the repository with the Win64 Development demo extracted. Change the demo directory to match your installation.
-
-```powershell
-$demo = 'C:/Games/SignalHall'
-$game = Join-Path $demo 'IOExtendedDemo/Binaries/Win64/IOExtendedDemo.exe'
-./Scripts/Test-Network.ps1 -Binary $game
-& $game /Game/Maps/PartitionDelivery -IOPartitionProbe -nullrhi -unattended -nosound
-```
-
-The network script starts a listen server and a client, switches off the hall, connects a late joiner and restores the lights from that client. All three logs are written to **Saved/Network**. Both clients should finish with 20 lit lamps and a closed door.
-
-The **PartitionDelivery** probe queues a direct and group command before the first cell load. It saves to disk, reopens the map, restores twice and checks the delay, fire limit and receipt count. It then verifies the lamp state across a second unload and reload. A passing run logs **IO_PARTITION PASS** and exits with code 0. For a rendered check with simulated input, pass `-IOPreviewDir=<absolute_directory>` to the demo.
+Run the plugin’s **IOExtended.Editor.Connections** and **IOExtended.Runtime.Delivery** tests from **Tools → Test Automation**. The first checks editor connections and undo/redo. The second exercises runtime delivery. The example repositories include map-specific checks for client requests and a saved queue crossing a cell load. [Signal Hall network tests](https://github.com/hutler/IOExtended-SignalHall) · [PartitionDelivery streaming test](https://github.com/hutler/IOExtended-PartitionDelivery)

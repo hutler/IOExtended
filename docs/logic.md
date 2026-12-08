@@ -1,21 +1,8 @@
 # Logic actors and variables
 
-Place the following actors from **Place Actors**. Select the sender and edit its outputs in **Window → IOExtended**. A row can address one actor or every compatible member of a named group. A blank parameter means the input takes a signal only. [Install the plugin](../README.md#install-and-try-it)
+Place the following actors from **Place Actors**. Select the sender and edit its outputs in **Window → IOExtended**. A row can address one actor or every compatible member of a named group. A blank parameter means the input takes a signal only. [Install the plugin](../README.md#install)
 
-## Play the wired example
-
-Open `/Game/Maps/FuseBox` in the demo project and start PIE. Press **E** three times with the power off. The HUD shows three fuses and the door remains closed. Press **R** to enable power and open the door. Press **R** again to cut power and close it. **F5 / F9** save and load the host’s puzzle slot. Stop PIE and select the placed **FuseBox**, **Enough fuses** and **Power interlock** actors to inspect the connections.
-
-![Fuse Box running in PIE after installing three fuses and switching on power](media/fuse-box-open.png)
-
-## Make a fuse box
-
-1. Place **I/O Variables**, label it `FuseBox`, and add three **Definitions**. Use `Fuses` (Integer, 0), `Required` (Integer, 3) and `PowerOn` (Bool, false). Turn on **Save** for `Fuses` and `PowerOn`. For a World Partition level, clear **Is Spatially Loaded** on this actor if the logic needs to read it throughout the map.
-2. Connect the pickup’s output to `FuseBox.Add.Fuses`. Select **Literal** and enter **1**. Connect the power switch to `FuseBox.Toggle.PowerOn`. The container exposes these ports as soon as the definitions are configured.
-3. Place **I/O Compare**. Set **Operation** to **Greater Or Equal**. Enable **Use Variable** on both operands and point them at `FuseBox.Fuses` and `FuseBox.Required`. Connect both `Changed.Fuses` and `Changed.PowerOn` to its `Test` input so either change reevaluates the door.
-4. Connect the comparison’s `True` output to `Test` on an **I/O Boolean Gate**. Choose **All** and add `FuseBox.PowerOn` as a variable condition. To add another interlock, give it its own Bool condition and connect its change event to the comparison. **Any** allows one true condition to pass.
-5. Connect the gate’s `True` output to the Signal Hall door’s `SetOpen` input with literal **true**. For a custom door, declare a Bool input and bind **On Value Received** to its movement logic. The wiring above latches the door open. To make it close when the requirement ceases to hold, wire the `False` outputs of the comparison and gate to `SetOpen(false)`.
-6. Insert three fuses with power off. The door stays closed. Toggle power and the door opens. In **Trace**, select the `Changed` event showing `Fuses: 2 → 3` and the `Evaluated` events for the comparison and gate. The automated version builds its actors when **IOExtended.PIE.LogicPuzzle** starts in Signal Hall.
+[Runnable variable and gate example](https://github.com/hutler/IOExtended-FuseBox)
 
 ## Variable ports and delivery
 
