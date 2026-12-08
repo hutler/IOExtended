@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "IOExtended",
+  "project_id": "d1f78f52-53be-44a6-a8c4-5ca1b5c7ad42"
+}
