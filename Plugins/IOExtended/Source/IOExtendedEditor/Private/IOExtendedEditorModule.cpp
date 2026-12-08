@@ -1,4 +1,8 @@
 #include "IOExtendedPanel.h"
+#include "IOActorIcons.h"
+#include "Brushes/SlateImageBrush.h"
+#include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleRegistry.h"
 #include "IOExtendedRelay.h"
 #include "IOLogicActors.h"
 #include "ActorFactories/ActorFactoryClass.h"
@@ -21,7 +25,7 @@ namespace
 {
 const FName LogicCategory(TEXT("IOExtended"));
 
-bool RegisterLogicCategory()
+bool RegisterLogicCategory(FSlateStyleSet& Icons)
 {
 	auto& Placement = IPlacementModeModule::Get();
 	const FPlacementCategoryInfo Category(
@@ -34,12 +38,19 @@ bool RegisterLogicCategory()
 	TArray<UClass*> Actors;
 	GetDerivedClasses(AIOLogicActor::StaticClass(), Actors, true);
 	Actors.Add(AIOExtendedRelay::StaticClass());
-	auto* Factory = GEditor->FindActorFactoryByClass(UActorFactoryClass::StaticClass());
 	for (UClass* Actor : Actors)
 	{
 		if (Actor->GetOutermost() == AIOLogicActor::StaticClass()->GetOutermost() &&
 			!Actor->HasAnyClassFlags(CLASS_Abstract | CLASS_NotPlaceable | CLASS_Deprecated | CLASS_NewerVersionExists))
-			Placement.RegisterPlaceableItem(LogicCategory, MakeShared<FPlaceableItem>(Factory, FAssetData(Actor)));
+		{
+			const FString Image = IOActorIcons::ImagePath(*Actor);
+			const FName Icon(*("ClassIcon." + Actor->GetName()));
+			const FName Thumbnail(*("ClassThumbnail." + Actor->GetName()));
+			Icons.Set(Icon, new FSlateImageBrush(Image, FVector2D(20.f)));
+			Icons.Set(Thumbnail, new FSlateImageBrush(Image, FVector2D(64.f)));
+			Placement.RegisterPlaceableItem(LogicCategory, MakeShared<FPlaceableItem>(
+				*UActorFactoryClass::StaticClass(), FAssetData(Actor), Thumbnail, Icon));
+		}
 	}
 	return true;
 }
@@ -97,7 +108,9 @@ class FIOExtendedEditorModule : public IModuleInterface
 			return SNew(SDockTab).TabRole(ETabRole::NomadTab)[SNew(SIOTracePanel)];
 		})).SetDisplayName(FText::FromString(TEXT("IOExtended Trace")))
 		  .SetGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorCategory());
-		bRegisteredLogicCategory = RegisterLogicCategory();
+		ActorIcons = MakeShared<FSlateStyleSet>(TEXT("IOExtendedActorIcons"));
+		bRegisteredLogicCategory = RegisterLogicCategory(*ActorIcons);
+		FSlateStyleRegistry::RegisterSlateStyle(*ActorIcons);
 		BeginPIE = FEditorDelegates::BeginPIE.AddLambda([](bool){ FIOExtendedTrace::Reset(); });
 		if (GUnrealEd)
 		{
@@ -113,6 +126,11 @@ class FIOExtendedEditorModule : public IModuleInterface
 		}
 		if (bRegisteredLogicCategory && IPlacementModeModule::IsAvailable())
 			IPlacementModeModule::Get().UnregisterPlacementCategory(LogicCategory);
+		if (ActorIcons)
+		{
+			FSlateStyleRegistry::UnRegisterSlateStyle(*ActorIcons);
+			ActorIcons.Reset();
+		}
 		FEditorDelegates::BeginPIE.Remove(BeginPIE);
 		if (GUnrealEd)
 		{
@@ -125,6 +143,7 @@ class FIOExtendedEditorModule : public IModuleInterface
 		}
 	}
 private:
+	TSharedPtr<FSlateStyleSet> ActorIcons;
 	bool bRegisteredLogicCategory = false;
 	FDelegateHandle BeginPIE;
 };

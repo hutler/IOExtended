@@ -6,5 +6,7 @@ public class IOExtended : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine" });
+		if (Target.bBuildEditor)
+			PrivateDependencyModuleNames.Add("Projects");
 	}
 }

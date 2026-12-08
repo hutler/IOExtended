@@ -4,6 +4,8 @@
 #include "GameFramework/Actor.h"
 #include "Serialization/CustomVersion.h"
 #if WITH_EDITOR
+#include "IOActorIcons.h"
+#include "Components/BillboardComponent.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
 #endif
@@ -106,6 +108,9 @@ void UIOExtendedComponent::EndPlay(const EEndPlayReason::Type Reason)
 void UIOExtendedComponent::OnRegister()
 {
 	Super::OnRegister();
+#if WITH_EDITOR
+	EditorBillboard = IOActorIcons::CreateBillboard(*this);
+#endif
 	if (UIOExtendedWorld *Registry = GetWorld()->GetSubsystem<UIOExtendedWorld>())
 	{
 		Registry->Add(*this);
@@ -114,6 +119,11 @@ void UIOExtendedComponent::OnRegister()
 
 void UIOExtendedComponent::OnUnregister()
 {
+#if WITH_EDITOR
+	if (IsValid(EditorBillboard))
+		EditorBillboard->DestroyComponent();
+	EditorBillboard = nullptr;
+#endif
 	if (UWorld *World = GetWorld())
 	{
 		if (UIOExtendedWorld *Registry = World->GetSubsystem<UIOExtendedWorld>())

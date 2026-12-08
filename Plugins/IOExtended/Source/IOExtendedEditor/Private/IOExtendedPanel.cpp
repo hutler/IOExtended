@@ -1,4 +1,6 @@
 #include "IOExtendedPanel.h"
+#include "IOActorHelp.h"
+#include "IOActorIcons.h"
 #include "IOExtendedWorld.h"
 #include "IOVariables.h"
 #include "IOPartitionIndexBuilder.h"
@@ -243,7 +245,15 @@ void SIOExtendedPanel::Refresh()
 	{
 		Focus.Index = INDEX_NONE;
 	}
-	Body->AddSlot().AutoHeight().Padding(2)[Label(C.GetOwner()->GetActorLabel() + TEXT("  /  ") + C.GetName())];
+	auto ActorHeader = SNew(SHorizontalBox);
+	ActorHeader->AddSlot().AutoWidth().VAlign(VAlign_Center)[Label(C.GetOwner()->GetActorLabel() + TEXT("  /  ") + C.GetName())];
+	if (const UClass* Class = IOActorIcons::BuiltInClass(C.GetOwner()->GetClass()))
+	{
+		ActorHeader->AddSlot().AutoWidth().Padding(8.f, 0.f)[SNew(SComboButton)
+			.ButtonContent()[Label(TEXT("Actor help"))]
+			.OnGetMenuContent_Lambda([Class] { return IOActorHelp::MakeMenu(*Class); })];
+	}
+	Body->AddSlot().AutoHeight().Padding(2)[ActorHeader];
 	Body->AddSlot().AutoHeight().Padding(2)[SNew(SHorizontalBox) + SHorizontalBox::Slot().AutoWidth()[Button(TEXT("Outputs"), [this] {
 		bInputs = false;
 		Changed();

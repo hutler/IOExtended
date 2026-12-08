@@ -7,7 +7,7 @@ public class IOExtendedEditor : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PrivateDependencyModuleNames.AddRange(new[] {
 			"Core", "CoreUObject", "Engine", "IOExtended", "UnrealEd", "Slate", "SlateCore",
-			"ApplicationCore", "InputCore", "PlacementMode", "WorkspaceMenuStructure"
+			"Projects", "ApplicationCore", "InputCore", "PlacementMode", "WorkspaceMenuStructure"
 		});
 	}
 }

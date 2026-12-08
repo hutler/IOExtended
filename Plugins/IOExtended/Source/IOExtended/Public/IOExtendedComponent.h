@@ -149,6 +149,10 @@ private:
 #endif
 	UFUNCTION(NetMulticast,Reliable) void NotifyRemoteInput(FName Input, FIOValue Value);
 	uint32 Registration = 0;
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient, DuplicateTransient)
+	TObjectPtr<class UBillboardComponent> EditorBillboard;
+#endif
 	FName RegisteredName;
 	FString RegisteredKey;
 };

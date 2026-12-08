@@ -2,6 +2,10 @@
 
 Обложка и заставка главы World Partition созданы встроенным ImageGen для IOExtended. Ниже сохранены исходные промпты. Кадры с лампами сняты в упакованной игре Win64, а изображение панели — в редакторе Unreal.
 
+## Иконки логических акторов
+
+16 оригинальных пиктограмм входят в поставку IOExtended под MIT. Палитра Place Actors и билборд каждого актора используют один PNG. В справочнике портов показаны эти же файлы. [Пиктограммы в плагине](../../Plugins/IOExtended/Resources/ActorIcons) · [Легенда](logic-actor-icons.png) · [Кадр из редактора](logic-billboards.png)
+
 ## Signal Hall
 
 ![Инженерки в пультовой Signal Hall](signal-engineers.png)
