@@ -6,7 +6,7 @@ Wire actors together in an Unreal Engine level. A switch can turn off twenty lig
 
 [Download the prebuilt plugin](https://github.com/hutler/IOExtended/releases/download/v0.2.0/IOExtended-0.2.0-UE5.8.4-Win64.zip) · [English guide (PDF)](docs/IOExtended-Guide-EN.pdf) · [Русская версия](README.ru.md)
 
-![Two engineers operating the Signal Hall switchboard](docs/media/signal-engineers.png)
+![Pressing E turns off all twenty amber lamps. The door stays closed during the 0.6-second relay delay, then slides open. The blue control lamp stays lit.](docs/media/signal-hall-relay.gif)
 
 ## Install in a Blueprint project
 
@@ -44,5 +44,7 @@ The Win64 archive was tested in an empty Blueprint project with C++ compilation 
 | **World Partition** | Build a map index and send to a group or direct actor while its cell is unloaded. Delivery waits until the recipient is ready. |
 
 The illustrated guide includes the complete Signal Hall wiring, Blueprint setup, multiplayer ownership, save slots, World Partition indexing and the commands used to test the release. [Read online](docs/runtime.en.md) · [English PDF](docs/IOExtended-Guide-EN.pdf) · [Русский PDF](docs/IOExtended-Guide-RU.pdf) · [Release files and checksums](https://github.com/hutler/IOExtended/releases/tag/v0.2.0)
+
+![Two engineers operating the Signal Hall switchboard](docs/media/signal-engineers.png)
 
 IOExtended is an independent plugin inspired by [ActorIO](https://github.com/HorizonGamesRoland/ActorIO) and [Joe Wintergreen’s article on I/O systems for level scripting](https://www.joewintergreen.com/i-o-systems-for-level-scripting/). The original project and documentation are distributed under the [MIT license](LICENSE). Unreal Engine is licensed separately by Epic Games.
