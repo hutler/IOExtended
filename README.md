@@ -16,6 +16,8 @@ Wire actors together in an Unreal Engine level. A switch can turn off twenty lig
 
 The Win64 archive was tested in an empty Blueprint project with C++ compilation disabled. For a C++ build, the [source plugin](https://github.com/hutler/IOExtended/releases/download/v0.2.0/IOExtended-0.2.0-Source.zip) is also available.
 
+To build the switch, lamps and delayed door in your own Blueprint project, follow the [step-by-step tutorial (PDF, in Russian)](docs/IOExtended-Getting-Started-RU.pdf).
+
 ## Try Signal Hall
 
 [Download the standalone Windows demo](https://github.com/hutler/IOExtended/releases/download/v0.2.0/SignalHall-0.2.0-Win64.zip), extract the whole archive and launch `SignalHall/IOExtendedDemo.exe`. To inspect the setup in the editor, open this repository’s `IOExtendedDemo.uproject` and press **Play**.

@@ -20,6 +20,8 @@
 
 ## Собрать свою связь
 
+[Практикум «Первый уровень с IOExtended» (PDF, 11 страниц)](docs/IOExtended-Getting-Started-RU.pdf) проведёт от установки в пустой Blueprint-проект до сцены с двумя лампами, контрольным индикатором и дверью на реле. После каждого этапа можно проверить результат в PIE.
+
 1. Добавьте **IOExtended Component** в Blueprint выключателя. В **Outputs** добавьте `OnPressed`. При взаимодействии вызовите **Emit Output** с этим именем.
 2. У лампы добавьте такой же компонент. В **Inputs** укажите `TurnOff`, а обработчик **On Input Received** свяжите с выключением света. Задайте экземплярам лампы **Target Name** равным `Hall.Lights`.
 3. Выберите выключатель и откройте **Window → IOExtended → Outputs → + Add**. Укажите `OnPressed → Named group → Hall.Lights → TurnOff`. Для одной конкретной лампы выберите **Direct actor**.
