@@ -1,6 +1,6 @@
 # IOExtended v0.2 в игре
 
-[Вернуться к демонстрации и установке](../README.md)
+[Вернуться к демонстрации и установке](../README.ru.md) · [Руководство в PDF](IOExtended-Guide-RU.pdf) · [English](runtime.en.md)
 
 ## Сетевая игра
 
@@ -51,10 +51,11 @@ sequenceDiagram
 
 В **Session Frontend → Automation** выберите `IOExtended`. Набор запускает проверки строк и Undo/Redo, адресации, типизированных значений, циклов, а также карты **SwitchLamp** и **SignalHall** в PIE.
 
-Для следующих команд используйте Win64 Development сборку демо и PowerShell. Если игра лежит отдельно, передайте её внутренний исполняемый файл через параметр `-Binary` сетевого скрипта.
+В чистом проекте с готовым плагином доступны два теста — **IOExtended.Editor.Connections** и **IOExtended.Runtime.Delivery**. Для проверки сетевой игры и стриминга откройте PowerShell в каталоге репозитория и укажите расположение распакованного демо.
 
 ```powershell
-$game = (Resolve-Path './Artifacts/SignalHall-v0.2-Win64/Windows/IOExtendedDemo/Binaries/Win64/IOExtendedDemo.exe').Path
+$demo = 'C:/Games/SignalHall'
+$game = Join-Path $demo 'IOExtendedDemo/Binaries/Win64/IOExtendedDemo.exe'
 ./Scripts/Test-Network.ps1 -Binary $game
 & $game /Game/Maps/PartitionDelivery -IOPartitionProbe -nullrhi -unattended -nosound
 ```

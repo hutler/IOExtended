@@ -1,55 +1,48 @@
-![Две инженерки у пульта управления лампами Signal Hall](docs/media/signal-engineers.png)
-
 # IOExtended
 
-**Плагин для левел-дизайна в Unreal Engine 5.8.4.** Выключатель публикует событие, а дизайнер прямо в уровне выбирает, какие акторы получат команду. Одной строкой можно погасить двадцать ламп, второй — через 0,6 секунды открыть дверь. Связи видны в редакторе и работают в одиночной и сетевой игре.
+Wire actors together in an Unreal Engine level. A switch can turn off twenty lights with one connection, then trigger a relay to open a door 0.6 seconds later. Designers choose the recipients, inputs and timing in the level editor.
 
-[Скачать релиз](https://github.com/hutler/IOExtended/releases/latest) · [Руководство по v0.2](docs/runtime.md) · [MIT](LICENSE)
+**Unreal Engine 5.8.4 · Windows x64 · v0.2.0**
 
-## Попробовать за минуту
+[Download the prebuilt plugin](https://github.com/hutler/IOExtended/releases/download/v0.2.0/IOExtended-0.2.0-UE5.8.4-Win64.zip) · [English guide (PDF)](docs/IOExtended-Guide-EN.pdf) · [Русская версия](README.ru.md)
 
-1. Откройте `IOExtendedDemo.uproject` в UE 5.8.4 и нажмите **Play** на стартовой карте **Signal Hall**. В готовой сборке Win64 запустите `IOExtendedDemo.exe`.
-2. Нажмите **E**. Двадцать янтарных ламп погаснут. Голубая контрольная лампа останется включённой. После щелчка реле дверь откроется.
-3. Нажмите **F5**, затем **R**. Свет вернётся, дверь закроется. **F9** восстановит сохранённое состояние. В сетевой игре сохранением управляет хост.
+![Two engineers operating the Signal Hall switchboard](docs/media/signal-engineers.png)
 
-| До нажатия | После E |
+## Install in a Blueprint project
+
+1. Close the editor. Download the **prebuilt plugin** above and extract it into the `Plugins` folder next to your `.uproject` file. Create the folder if needed.
+2. The resulting path should be `MyProject/Plugins/IOExtended/IOExtended.uplugin`.
+3. Open the project in UE 5.8.4 and choose **Window → IOExtended**. Select a level actor that has an **IOExtended Component** to see its connections.
+
+The Win64 archive was tested in an empty Blueprint project with C++ compilation disabled. For a C++ build, the [source plugin](https://github.com/hutler/IOExtended/releases/download/v0.2.0/IOExtended-0.2.0-Source.zip) is also available.
+
+## Try Signal Hall
+
+[Download the standalone Windows demo](https://github.com/hutler/IOExtended/releases/download/v0.2.0/SignalHall-0.2.0-Win64.zip), extract the whole archive and launch `SignalHall/IOExtendedDemo.exe`. To inspect the setup in the editor, open this repository’s `IOExtendedDemo.uproject` and press **Play**.
+
+| Before pressing E | After pressing E |
 | --- | --- |
-| ![Двадцать включённых ламп и закрытая дверь](docs/media/hall-on.png) | ![Погашенный зал, горящий контрольный индикатор и открытая дверь](docs/media/hall-off.png) |
+| ![Twenty amber lamps lit, door closed](docs/media/hall-on.png) | ![Hall dark, blue control lamp lit, door open](docs/media/hall-off.png) |
 
-Для своего проекта скопируйте папку `Plugins/IOExtended` в `Plugins`, включите **IOExtended** в редакторе и перезапустите его. Исходная версия собирается вместе с C++ проектом. Для Blueprint-проекта на Win64 можно использовать собранный плагин для той же версии движка.
+**E** turns off the twenty amber lamps. The blue control lamp stays lit, and a relay opens the door after **0.6 seconds**. **R** restores the lights and closes the door. **F5 / F9** save and load the host’s state.
 
-## Собрать свою связь
+## Wire your first switch
 
-1. Добавьте **IOExtended Component** в Blueprint выключателя. В **Outputs** добавьте `OnPressed`. При взаимодействии вызовите **Emit Output** с этим именем.
-2. У лампы добавьте такой же компонент. В **Inputs** укажите `TurnOff`, а обработчик **On Input Received** свяжите с выключением света. Задайте экземплярам лампы **Target Name** равным `Hall.Lights`.
-3. Выберите выключатель и откройте **Window → IOExtended → Outputs → + Add**. Укажите `OnPressed → Named group → Hall.Lights → TurnOff`. Для одной конкретной лампы выберите **Direct actor**.
-4. Нажмите **Play** и активируйте выключатель. Возвращаемое значение **Emit Output** покажет, сколько получателей приняли команду к доставке.
+1. Add an **IOExtended Component** to a switch Blueprint. Declare `OnPressed` in **Outputs** and call **Emit Output** with that name when the player uses the switch.
+2. Add the component to a lamp. Declare `TurnOff` in **Inputs**, bind **On Input Received** to turn off its light, and give the placed lamp a **Target Name** of `Hall.Lights`.
+3. Select the switch. In **Window → IOExtended → Outputs**, choose **+ Add** and set the row to `OnPressed → Named group → Hall.Lights → TurnOff`. Duplicate the lamp to add another member. Use **Direct actor** for a single instance.
 
-![Панель связей IOExtended в редакторе Unreal](docs/media/connections.png)
+![The Outputs panel showing the switch connected to the Hall.Lights group](docs/media/connections.png)
 
-У лампы вкладка **Inputs** ведёт к выключателю и нужной строке. **Copy**, **Paste**, **Duplicate** и **Undo** работают со строками. **Build → Map Check** найдёт неизвестные события и несовместимые входы. Журнал доставки находится в **Output Log → LogIOExtended**.
+## Runtime features
 
-## Как устроен Signal Hall
-
-| Источник и событие | Адрес | Вход | Значение | Задержка |
-| --- | --- | --- | --- | --- |
-| Switch · OnPressed | группа `Hall.Lights` | TurnOff | — | 0 |
-| Switch · OnPressed | BP_HallRelay | Trigger | — | 0,6 с |
-| BP_HallRelay · Then | Door | SetOpen | true | 0 |
-| Switch · OnReset | группа `Hall.Lights` | TurnOn | — | 0 |
-| Switch · OnReset | Door | SetOpen | false | 0 |
-
-**I/O Relay** поставляется в runtime-модуле плагина. Перетащите его на уровень и свяжите вход `Trigger` с источником. На выходе `Then` можно задать следующие команды. В Blueprint-наследнике доступно переопределение `Trigger`. Пример лежит в `/Game/SignalHall/BP_HallRelay`.
-
-## Что входит в v0.2
-
-| Возможность | Где посмотреть |
+| Feature | What it gives a level designer |
 | --- | --- |
-| Сервер принимает запрос от владельца и рассылает игровое состояние клиентам | [Сеть и позднее подключение](docs/runtime.md#сетевая-игра) |
-| SaveGame сохраняет лимиты, отложенные команды и отмеченные свойства актора | [Снимки и слоты](docs/runtime.md#сохранения) |
-| Событие доходит до лампы при следующей загрузке её ячейки | [World Partition и индекс](docs/runtime.md#world-partition) |
-| Проверка в редакторе и собранной игре | [Воспроизвести проверки](docs/runtime.md#проверки) |
+| **I/O Relay** | Place a relay and connect `Trigger → Then`. Set delays and fire limits on its outgoing connections, or override `Trigger` in a Blueprint subclass. |
+| **Multiplayer** | A player can request an allowed output on an owned actor. The server executes the connections. Replicated properties give late joiners the current lamp and door states. |
+| **SaveGame** | Restore per-connection fire counts, pending deliveries, remaining delay and opted-in actor properties. |
+| **World Partition** | Build a map index and send to a group or direct actor while its cell is unloaded. Delivery waits until the recipient is ready. |
 
-Самая маленькая сцена — `/Game/Maps/SwitchLamp`, с одним выключателем и двумя лампами. В `/Game/Maps/PartitionDelivery` получатель находится в четырёх километрах от источника.
+The illustrated guide includes the complete Signal Hall wiring, Blueprint setup, multiplayer ownership, save slots, World Partition indexing and the commands used to test the release. [Read online](docs/runtime.en.md) · [English PDF](docs/IOExtended-Guide-EN.pdf) · [Русский PDF](docs/IOExtended-Guide-RU.pdf) · [Release files and checksums](https://github.com/hutler/IOExtended/releases/tag/v0.2.0)
 
-IOExtended разработан как самостоятельный плагин. На рабочий процесс повлияли [ActorIO](https://github.com/HorizonGamesRoland/ActorIO) и [статья Джо Уинтергрина о системах ввода-вывода](https://www.joewintergreen.com/i-o-systems-for-level-scripting/). Оригинальный код и документация распространяются по [лицензии MIT](LICENSE). Unreal Engine предоставляется Epic Games на условиях его собственной лицензии.
+IOExtended is an independent plugin inspired by [ActorIO](https://github.com/HorizonGamesRoland/ActorIO) and [Joe Wintergreen’s article on I/O systems for level scripting](https://www.joewintergreen.com/i-o-systems-for-level-scripting/). The original project and documentation are distributed under the [MIT license](LICENSE). Unreal Engine is licensed separately by Epic Games.
