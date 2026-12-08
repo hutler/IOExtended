@@ -11,6 +11,8 @@
 
 ## Tutorials in PDF
 
+- [Place Actors, connections and Trace (English / русский, v0.4.1)](IOExtended-Editor-Workflow.pdf) shows where to find the native actor palette, how to wire a switch and where to find the delivery receipt in PIE. [Watch the editor workflow](media/editor-workflow.gif)
+
 - [Первый уровень с IOExtended (русский, 11 страниц)](IOExtended-Getting-Started-RU.pdf) walks through an empty Blueprint project, its first connection and a delayed relay.
 - [Logic and Trace field guide (English)](IOExtended-Logic-and-Trace-EN.pdf) covers typed conditions and signal tracing with captured PIE sessions.
 

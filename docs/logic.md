@@ -1,6 +1,14 @@
 # Logic actors and variables
 
-Place the following actors from **Place Actors**. Select the sender and edit its outputs in **Window → IOExtended**. A row can address one actor or every compatible member of a named group. A blank parameter means the input takes a signal only. [Install the plugin](../README.md#install)
+## Place a logic actor
+
+1. Enable IOExtended and open **Window → Place Actors** in the level editor. Select **IOExtended** in the category strip to see all 16 built-in actors. If the strip shows icons only, hover to read their names.
+2. Drag **I/O Relay**, **I/O Counter** or another entry into the level viewport. Select the placed instance to edit its settings in **Details**.
+3. With the sender selected, open **Window → IOExtended → Outputs**. Choose **+ Add**, pick the output, set **Address** to **Direct actor**, then choose the target instance and its input. Use **Named group** to address multiple compatible actors. A signal-only input needs no parameter.
+
+[Install the plugin](../README.md#install) · [Illustrated editor workflow (PDF)](IOExtended-Editor-Workflow.pdf)
+
+![The native Place Actors palette with IOExtended selected, showing all sixteen logic actors.](media/place-actors.png)
 
 [Runnable variable and gate example](https://github.com/hutler/IOExtended-FuseBox)
 

@@ -1,4 +1,10 @@
 #include "IOExtendedPanel.h"
+#include "IOExtendedRelay.h"
+#include "IOLogicActors.h"
+#include "ActorFactories/ActorFactoryClass.h"
+#include "IPlacementModeModule.h"
+#include "Styling/AppStyle.h"
+#include "UObject/UObjectHash.h"
 #include "IOTracePanel.h"
 #include "IOExtendedWorld.h"
 #include "ComponentVisualizer.h"
@@ -10,6 +16,34 @@
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "Widgets/Docking/SDockTab.h"
+
+namespace
+{
+const FName LogicCategory(TEXT("IOExtended"));
+
+bool RegisterLogicCategory()
+{
+	auto& Placement = IPlacementModeModule::Get();
+	const FPlacementCategoryInfo Category(
+		NSLOCTEXT("IOExtended", "PlacementCategory", "IOExtended"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.PlacementBrowser"),
+		LogicCategory, TEXT("IOExtended"), 45);
+	if (!Placement.RegisterPlacementCategory(Category))
+		return false;
+
+	TArray<UClass*> Actors;
+	GetDerivedClasses(AIOLogicActor::StaticClass(), Actors, true);
+	Actors.Add(AIOExtendedRelay::StaticClass());
+	auto* Factory = GEditor->FindActorFactoryByClass(UActorFactoryClass::StaticClass());
+	for (UClass* Actor : Actors)
+	{
+		if (Actor->GetOutermost() == AIOLogicActor::StaticClass()->GetOutermost() &&
+			!Actor->HasAnyClassFlags(CLASS_Abstract | CLASS_NotPlaceable | CLASS_Deprecated | CLASS_NewerVersionExists))
+			Placement.RegisterPlaceableItem(LogicCategory, MakeShared<FPlaceableItem>(Factory, FAssetData(Actor)));
+	}
+	return true;
+}
+}
 
 class FIOConnectionVisualizer : public FComponentVisualizer
 {
@@ -63,6 +97,7 @@ class FIOExtendedEditorModule : public IModuleInterface
 			return SNew(SDockTab).TabRole(ETabRole::NomadTab)[SNew(SIOTracePanel)];
 		})).SetDisplayName(FText::FromString(TEXT("IOExtended Trace")))
 		  .SetGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorCategory());
+		bRegisteredLogicCategory = RegisterLogicCategory();
 		BeginPIE = FEditorDelegates::BeginPIE.AddLambda([](bool){ FIOExtendedTrace::Reset(); });
 		if (GUnrealEd)
 		{
@@ -76,6 +111,8 @@ class FIOExtendedEditorModule : public IModuleInterface
 		{
 			return;
 		}
+		if (bRegisteredLogicCategory && IPlacementModeModule::IsAvailable())
+			IPlacementModeModule::Get().UnregisterPlacementCategory(LogicCategory);
 		FEditorDelegates::BeginPIE.Remove(BeginPIE);
 		if (GUnrealEd)
 		{
@@ -88,6 +125,7 @@ class FIOExtendedEditorModule : public IModuleInterface
 		}
 	}
 private:
+	bool bRegisteredLogicCategory = false;
 	FDelegateHandle BeginPIE;
 };
 

@@ -8,6 +8,8 @@ Open **Window → IOExtended Trace** or choose **Trace** from the connection edi
 2. Follow the **Chain** number back through nested outputs and delayed inputs. Select **Open connection** to return to the originating editor row when available.
 3. With the chain selected, look in the viewport for its highlighted paths. The selected delivery’s details include a receipt prefix that can be used as a filter for an individual recipient.
 
+In the SwitchLamp recording, pressing **E** produces two rows on one chain. Select **Delivered** to see `Switch.OnPressed → Lamp - linked.TurnOff` and the recipient’s receipt. The control lamp stays lit. [Watch the editor workflow](media/editor-workflow.gif)
+
 ## Read the history
 
 - **Output**, **Scheduled** and **Delivered** mark an emission, a timed delivery and the eventual input call. **Skipped** gives the reason a route stopped, such as a fire limit, a missing port or an incompatible value.

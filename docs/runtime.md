@@ -34,4 +34,4 @@
 
 ## Проверки
 
-В **Tools → Test Automation** запустите **IOExtended.Editor.Connections** и **IOExtended.Runtime.Delivery**. Первая проверка охватывает связи в редакторе и отмену изменений, вторая проверяет доставку сигналов. Сетевой запрос и сохранение очереди для выгруженной ячейки можно воспроизвести на готовых картах. [Сетевой пример Signal Hall](https://github.com/hutler/IOExtended-SignalHall) · [Проверка PartitionDelivery](https://github.com/hutler/IOExtended-PartitionDelivery)
+В **Tools → Test Automation** запустите три теста. **IOExtended.Editor.PlaceActors** проверяет все 16 позиций в палитре и создание акторов, **IOExtended.Editor.Connections** проверяет связи и отмену изменений, а **IOExtended.Runtime.Delivery** проверяет доставку сигналов. Сетевой запрос и сохранение очереди для выгруженной ячейки можно воспроизвести на готовых картах. [Сетевой пример Signal Hall](https://github.com/hutler/IOExtended-SignalHall) · [Проверка PartitionDelivery](https://github.com/hutler/IOExtended-PartitionDelivery)

@@ -34,4 +34,4 @@ Recipients are fixed at emission. A lamp added to the group later receives subse
 
 ## Verification
 
-Run the plugin’s **IOExtended.Editor.Connections** and **IOExtended.Runtime.Delivery** tests from **Tools → Test Automation**. The first checks editor connections and undo/redo. The second exercises runtime delivery. The example repositories include map-specific checks for client requests and a saved queue crossing a cell load. [Signal Hall network tests](https://github.com/hutler/IOExtended-SignalHall) · [PartitionDelivery streaming test](https://github.com/hutler/IOExtended-PartitionDelivery)
+In **Tools → Test Automation**, run **IOExtended.Editor.PlaceActors** to check all 16 palette entries and their placement factories, **IOExtended.Editor.Connections** to check connections and undo/redo, and **IOExtended.Runtime.Delivery** to exercise runtime delivery. The example repositories include map-specific checks for client requests and a saved queue crossing a cell load. [Signal Hall network tests](https://github.com/hutler/IOExtended-SignalHall) · [PartitionDelivery streaming test](https://github.com/hutler/IOExtended-PartitionDelivery)
