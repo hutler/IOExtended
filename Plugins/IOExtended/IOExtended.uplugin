@@ -1,0 +1,13 @@
+{
+	"FileVersion": 3,
+	"Version": 2,
+	"VersionName": "0.2.0",
+	"FriendlyName": "IOExtended",
+	"Description": "Connect actor outputs to inputs on placed level actors.",
+	"Category": "Gameplay",
+	"CanContainContent": false,
+	"Modules": [
+		{ "Name": "IOExtended", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "IOExtendedEditor", "Type": "Editor", "LoadingPhase": "PostEngineInit" }
+	]
+}

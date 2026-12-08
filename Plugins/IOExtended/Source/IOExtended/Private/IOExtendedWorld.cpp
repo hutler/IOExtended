@@ -1,0 +1,472 @@
+#include "IOExtendedWorld.h"
+#include "EngineUtils.h"
+#include "Components/SceneComponent.h"
+#include "Engine/World.h"
+#include "UObject/Package.h"
+#include "Engine/Level.h"
+#include "GameFramework/Actor.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/ScopeExit.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#include "TimerManager.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogIOExtended, Log, All);
+
+namespace
+{
+FString Canonical(FString Path)
+{
+	while (Path.Contains(TEXT("UEDPIE_")))
+	{
+		const FString Next = UWorld::RemovePIEPrefix(Path);
+		if (Next == Path)
+			break;
+		Path = Next;
+	}
+	return Path;
+}
+
+FString RowIdentity(const FIOExtendedConnection &Row, TMap<FString, int32> &Occurrences)
+{
+	FString Properties;
+	FIOExtendedConnection::StaticStruct()->ExportText(Properties, &Row, nullptr, nullptr, PPF_None, nullptr);
+	const FString Signature = FGuid::NewDeterministicGuid(Canonical(Properties)).ToString();
+	return Signature + TEXT("/") + FString::FromInt(Occurrences.FindOrAdd(Signature)++);
+}
+
+bool MatchesAddress(const FIOIndexedEndpoint &E, const FIOExtendedConnection &Row)
+{
+	if (Row.Address == EIOAddress::NamedGroup)
+		return !Row.TargetName.IsNone() && E.Group == Row.TargetName;
+	if (Row.DirectActor.IsNull())
+		return false;
+	return Canonical(E.ActorPath.ToString()) == Canonical(Row.DirectActor.ToSoftObjectPath().ToString());
+}
+} // namespace
+
+FString UIOExtendedWorld::MapId(const UWorld *World)
+{
+	return Canonical(World->GetOutermost()->GetName());
+}
+
+FString UIOExtendedWorld::EndpointKey(const UIOExtendedComponent &C)
+{
+	const AActor *A = C.GetOwner();
+	if (!A || !C.GetWorld())
+		return {};
+	if (!C.PersistentId.IsNone())
+		return TEXT("id/") + C.PersistentId.ToString();
+	const bool Placed = !C.GetWorld()->IsGameWorld() || A->HasAnyFlags(RF_WasLoaded | RF_LoadCompleted) || A->IsNetStartupActor();
+	if (!Placed)
+		return FString::Printf(TEXT("session/%u/%s"), A->GetUniqueID(), *C.GetPathName(A));
+	const FString Level = C.GetWorld()->GetWorldPartition() ? TEXT("partition") : Canonical(A->GetLevel()->GetOutermost()->GetName());
+	return Level + TEXT("/") + A->GetName() + TEXT("/") + C.GetPathName(A);
+}
+
+void UIOExtendedWorld::Add(UIOExtendedComponent &C)
+{
+	if (!GetWorld()->IsGameWorld())
+		return;
+	const FString Key = EndpointKey(C);
+	if (C.RegisteredName != C.TargetName || C.RegisteredKey != Key)
+		Remove(C);
+	if (!C.TargetName.IsNone())
+	{
+		Groups.FindOrAdd(C.TargetName).AddUnique(&C);
+		C.RegisteredName = C.TargetName;
+	}
+	if (auto *Other = Live.Find(Key); Other && Other->IsValid() && Other->Get() != &C)
+	{
+		UE_LOG(LogIOExtended, Error, TEXT("Duplicate endpoint identity %s; assign unique Persistent IDs."), *Key);
+		return;
+	}
+	Live.Add(Key, &C);
+	C.RegisteredKey = Key;
+	if (GetWorld()->IsGameWorld() && (Dormant.Contains(Key) || !Jobs.IsEmpty()))
+		GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &UIOExtendedWorld::Activate, Key));
+}
+
+void UIOExtendedWorld::Remove(UIOExtendedComponent &C)
+{
+	if (auto *Members = Groups.Find(C.RegisteredName))
+	{
+		Members->Remove(&C);
+		if (Members->IsEmpty())
+			Groups.Remove(C.RegisteredName);
+	}
+	C.RegisteredName = NAME_None;
+	if (Live.FindRef(C.RegisteredKey) == &C)
+		Live.Remove(C.RegisteredKey);
+	C.RegisteredKey.Reset();
+}
+
+void UIOExtendedWorld::EndEndpoint(UIOExtendedComponent &C, EEndPlayReason::Type Reason)
+{
+	if (!GetWorld()->IsGameWorld() || GetWorld()->GetNetMode() == NM_Client)
+		return;
+	const FString Key = EndpointKey(C);
+	if (Reason == EEndPlayReason::RemovedFromWorld && !Key.StartsWith(TEXT("session/")))
+		Dormant.Add(Key, WriteState(C));
+	else if (Reason == EEndPlayReason::Destroyed)
+	{
+		Dormant.Remove(Key);
+		if (Catalog.ContainsByPredicate([&](const auto &E) { return E.Key == Key; }))
+			Destroyed.Add(Key);
+		for (auto It = Jobs.CreateIterator(); It; ++It)
+			if (It.Value().Data.Key == Key && It.Value().Data.WaitForCell)
+			{
+				GetWorld()->GetTimerManager().ClearTimer(It.Value().Timer);
+				It.RemoveCurrent();
+			}
+	}
+}
+
+void UIOExtendedWorld::Activate(FString Key)
+{
+	auto *C = Live.FindRef(Key).Get();
+	if (!C || !C->IsRegistered() || !C->GetOwner()->HasActorBegunPlay())
+		return;
+	FIOEndpointState State;
+	if (Dormant.RemoveAndCopyValue(Key, State))
+		ReadState(*C, State);
+	TArray<uint64> Ready;
+	for (const auto &Pair : Jobs)
+		if (Pair.Value.Due && Pair.Value.Data.Key == Key)
+			Ready.Add(Pair.Key);
+	Ready.Sort();
+	for (uint64 Id : Ready)
+		Dispatch(Id);
+}
+
+void UIOExtendedWorld::OnWorldBeginPlay(UWorld &World)
+{
+	Super::OnWorldBeginPlay(World);
+	Catalog.Reset();
+	for (TActorIterator<AIOPartitionIndex> Index(&World); Index; ++Index)
+		Catalog.Append(Index->Endpoints);
+	for (TActorIterator<AActor> Actor(&World); Actor; ++Actor)
+		for (auto *C : TInlineComponentArray<UIOExtendedComponent *>(*Actor))
+			if (C->IsRegistered())
+				Add(*C);
+}
+
+void UIOExtendedWorld::FindTargets(const FIOExtendedConnection &Row, TArray<UIOExtendedComponent *> &Out) const
+{
+	Out.Reset();
+	if (Row.Address == EIOAddress::DirectActor)
+	{
+		AActor *Actor = Row.DirectActor.Get();
+		if (IsValid(Actor) && Actor->GetWorld() == GetWorld() && !Actor->IsActorBeingDestroyed())
+		{
+			Actor->GetComponents(Out);
+		}
+	}
+	else if (!Row.TargetName.IsNone())
+	{
+#if WITH_EDITOR
+		if (!GetWorld()->IsGameWorld())
+		{
+			// Read current instance properties after undo, BP reinstancing or duplication.
+			for (TActorIterator<AActor> Actor(GetWorld()); Actor; ++Actor)
+			{
+				for (auto *C : TInlineComponentArray<UIOExtendedComponent *>(*Actor))
+				{
+					if (C->TargetName == Row.TargetName)
+					{
+						Out.Add(C);
+					}
+				}
+			}
+		}
+		else
+#endif
+			if (const auto *Members = Groups.Find(Row.TargetName))
+			for (const auto &Member : *Members)
+			{
+				if (auto *C = Member.Get())
+				{
+					Out.Add(C);
+				}
+			}
+	}
+	Out.RemoveAll([](const UIOExtendedComponent *C) {
+		return !IsValid(C) || !C->IsRegistered() || !IsValid(C->GetOwner()) || C->GetOwner()->IsActorBeingDestroyed();
+	});
+}
+
+#if WITH_EDITOR
+TArray<FIOIndexedEndpoint> UIOExtendedWorld::FindOfflineTargets(const FIOExtendedConnection *Filter) const
+{
+	TArray<FIOIndexedEndpoint> Out;
+	for (TActorIterator<AIOPartitionIndex> Index(GetWorld()); Index; ++Index)
+	{
+		for (const auto &Entry : Index->Endpoints)
+		{
+			if (Filter && !MatchesAddress(Entry, *Filter))
+				continue;
+			auto *Actor = Cast<AActor>(Entry.ActorPath.ResolveObject());
+			if (!IsValid(Actor) || Actor->GetWorld() != GetWorld() || !Actor->GetRootComponent() ||
+				!Actor->GetRootComponent()->IsRegistered())
+				Out.Add(Entry);
+		}
+	}
+	return Out;
+}
+#endif
+
+int32 UIOExtendedWorld::Emit(UIOExtendedComponent &Source, FName Output)
+{
+	if (GetWorld()->GetNetMode() == NM_Client || Output.IsNone() || !Source.Outputs.Contains(Output))
+		return 0;
+	const FString Origin = Source.GetPathName() + TEXT(".") + Output.ToString();
+	if (Chain.Num() >= 32 || Chain.Contains(Origin))
+	{
+		UE_LOG(LogIOExtended, Warning, TEXT("Immediate cycle/depth limit: %s -> %s"), *FString::Join(Chain, TEXT(" -> ")), *Origin);
+		return 0;
+	}
+	Chain.Add(Origin);
+	ON_SCOPE_EXIT
+	{
+		Chain.Pop();
+	};
+	TArray<uint64> Accepted;
+	for (auto &Row : Source.Connections)
+	{
+		if (Row.Output != Output || (Row.MaxFires > 0 && Row.TimesFired >= Row.MaxFires))
+			continue;
+		const int32 Before = Accepted.Num();
+		const uint64 Batch = ++Sequence;
+		TSet<FString> Seen;
+		auto Enqueue = [&](const FString &Key, UIOExtendedComponent *C, bool Wait) {
+			const uint64 Id = ++Sequence;
+			auto &J = Jobs.Add(Id);
+			J.Batch = Batch;
+			J.Data.Key = Key;
+			J.Data.Source = Origin;
+			J.Data.Input = Row.Input;
+			J.Data.Value = Row.Parameter;
+			J.Data.Remaining = FMath::Max(0.f, Row.Delay);
+			J.Data.WaitForCell = Wait;
+			J.Receiver = C;
+			J.Registration = C ? C->Registration : 0;
+			Accepted.Add(Id);
+		};
+		TArray<UIOExtendedComponent *> Targets;
+		FindTargets(Row, Targets);
+		for (auto *C : Targets)
+		{
+			const FString Key = EndpointKey(*C);
+			Seen.Add(Key);
+			if (Destroyed.Contains(Key) || Live.FindRef(Key) != C)
+				continue;
+			if (C->Supports(Row.Input, Row.Parameter.Type))
+				Enqueue(Key, C, Catalog.ContainsByPredicate([&](const auto &E) { return E.Key == Key; }));
+			else
+				UE_LOG(LogIOExtended, Warning, TEXT("#%llu %s missing/incompatible %s"), Batch, *Key, *Row.Input.ToString());
+		}
+		for (const auto &E : Catalog)
+		{
+			if (Seen.Contains(E.Key) || Destroyed.Contains(E.Key) || Live.FindRef(E.Key).IsValid() || !MatchesAddress(E, Row))
+				continue;
+			const auto *Type = E.Ports.Find(Row.Input);
+			if (Type && *Type == Row.Parameter.Type)
+			{
+				Seen.Add(E.Key);
+				Enqueue(E.Key, nullptr, true);
+			}
+		}
+		const int32 Count = Accepted.Num() - Before;
+		if (Count && Row.MaxFires > 0)
+			++Row.TimesFired;
+		if (!Count && Targets.IsEmpty())
+			UE_LOG(LogIOExtended, Warning, TEXT("#%llu %s: no loaded recipients or indexed compatible endpoints"), Batch, *Origin);
+		UE_LOG(LogIOExtended, Log, TEXT("#%llu %s -> %s.%s accepted %d, loaded %d, delay %.2f"), Batch, *Origin,
+			   Row.Address == EIOAddress::NamedGroup ? *Row.TargetName.ToString() : *Row.DirectActor.ToString(), *Row.Input.ToString(),
+			   Count, Targets.Num(), Row.Delay);
+	}
+	for (uint64 Id : Accepted)
+		Schedule(Id);
+	return Accepted.Num();
+}
+
+void UIOExtendedWorld::Schedule(uint64 Id)
+{
+	FJob *J = Jobs.Find(Id);
+	if (!J)
+		return;
+	if (J->Data.Remaining > 0)
+		GetWorld()->GetTimerManager().SetTimer(J->Timer, FTimerDelegate::CreateUObject(this, &UIOExtendedWorld::Dispatch, Id),
+											   J->Data.Remaining, false);
+	else
+		Dispatch(Id);
+}
+
+void UIOExtendedWorld::Dispatch(uint64 Id)
+{
+	FJob *Found = Jobs.Find(Id);
+	if (!Found)
+		return;
+	Found->Due = true;
+	UIOExtendedComponent *C = Found->Receiver.Get();
+	if (Found->Data.WaitForCell)
+	{
+		C = Live.FindRef(Found->Data.Key).Get();
+		if (!C || !C->IsRegistered() || !C->GetOwner()->HasActorBegunPlay() || Dormant.Contains(Found->Data.Key))
+			return;
+	}
+	FJob J = MoveTemp(*Found);
+	Jobs.Remove(Id); // Consume before any Blueprint callback can re-enter delivery.
+	if (!C || !C->IsRegistered() || (!J.Data.WaitForCell && C->Registration != J.Registration) || !IsValid(C->GetOwner()) ||
+		C->GetOwner()->IsActorBeingDestroyed() || !C->Supports(J.Data.Input, J.Data.Value.Type))
+	{
+		UE_LOG(LogIOExtended, Warning, TEXT("#%llu skipped unloaded, destroyed or incompatible %s"), J.Batch, *J.Data.Key);
+		return;
+	}
+	TGuardValue<int32> Guard(InDelivery, InDelivery + 1);
+	const uint32 Generation = C->Registration;
+	if (C->bNotifyRemoteClients && C->GetOwner()->GetIsReplicated() && GetWorld()->GetNetMode() != NM_Standalone)
+		C->NotifyRemoteInput(J.Data.Input, J.Data.Value);
+	C->OnInputReceived.Broadcast(J.Data.Input);
+	if (IsValid(C) && C->IsRegistered() && C->Registration == Generation)
+		C->OnValueReceived.Broadcast(J.Data.Input, J.Data.Value);
+	UE_LOG(LogIOExtended, Log, TEXT("#%llu delivered %s to %s"), J.Batch, *J.Data.Input.ToString(), *J.Data.Key);
+}
+
+FIOEndpointState UIOExtendedWorld::WriteState(UIOExtendedComponent &C) const
+{
+	FIOEndpointState State;
+	TMap<FString, int32> Duplicates;
+	for (const auto &Row : C.Connections)
+	{
+		const FString Id = RowIdentity(Row, Duplicates);
+		if (Row.TimesFired > 0)
+			State.Uses.Add(Id, Row.TimesFired);
+	}
+	if (C.bSaveOwnerProperties)
+	{
+		FMemoryWriter Writer(State.OwnerData);
+		FObjectAndNameAsStringProxyArchive Ar(Writer, false);
+		Ar.ArIsSaveGame = true;
+		Ar.ArNoDelta = true;
+		C.GetOwner()->Serialize(Ar);
+	}
+	return State;
+}
+
+void UIOExtendedWorld::ReadState(UIOExtendedComponent &C, const FIOEndpointState &State)
+{
+	TMap<FString, int32> Duplicates;
+	for (auto &Row : C.Connections)
+		Row.TimesFired = State.Uses.FindRef(RowIdentity(Row, Duplicates));
+	if (C.bSaveOwnerProperties && !State.OwnerData.IsEmpty())
+	{
+		FMemoryReader Reader(State.OwnerData);
+		FObjectAndNameAsStringProxyArchive Ar(Reader, false);
+		Ar.ArIsSaveGame = true;
+		Ar.ArNoDelta = true;
+		C.GetOwner()->Serialize(Ar);
+		C.OnStateRestored.Broadcast();
+	}
+}
+
+UIOExtendedSaveGame *UIOExtendedWorld::CaptureIOSave()
+{
+	if (GetWorld()->GetNetMode() == NM_Client || InDelivery || !Chain.IsEmpty())
+		return nullptr;
+	auto *Save = NewObject<UIOExtendedSaveGame>();
+	Save->Map = MapId(GetWorld());
+	Save->Endpoints = Dormant;
+	Save->Destroyed = Destroyed;
+	for (const auto &Pair : Live)
+		if (auto *C = Pair.Value.Get(); C && !Pair.Key.StartsWith(TEXT("session/")) && !Dormant.Contains(Pair.Key))
+			Save->Endpoints.Add(Pair.Key, WriteState(*C));
+	TArray<uint64> IDs;
+	Jobs.GetKeys(IDs);
+	IDs.Sort();
+	for (uint64 Id : IDs)
+	{
+		const auto &J = Jobs[Id];
+		if (J.Data.Key.StartsWith(TEXT("session/")))
+		{
+			UE_LOG(LogIOExtended, Warning, TEXT("Assign a Persistent ID to pending runtime recipient %s before saving."), *J.Data.Key);
+			return nullptr;
+		}
+		auto &D = Save->Pending.Add_GetRef(J.Data);
+		D.Remaining = J.Due ? 0.f : FMath::Max(0.f, GetWorld()->GetTimerManager().GetTimerRemaining(J.Timer));
+	}
+	return Save;
+}
+
+bool UIOExtendedWorld::RestoreIOSave(const UIOExtendedSaveGame *Save)
+{
+	if (!Save || Save->Format != 1 || Save->Map != MapId(GetWorld()) || GetWorld()->GetNetMode() == NM_Client || InDelivery ||
+		!Chain.IsEmpty())
+		return false;
+	TGuardValue<int32> Guard(InDelivery, InDelivery + 1);
+	ClearJobs();
+	Dormant = Save->Endpoints;
+	Destroyed = Save->Destroyed;
+	const auto Existing = Live;
+	for (const auto &Pair : Existing)
+	{
+		if (auto *C = Pair.Value.Get())
+		{
+			FIOEndpointState State;
+			if (!C->GetOwner()->HasActorBegunPlay() && Dormant.Contains(Pair.Key))
+			{
+				GetWorld()->GetTimerManager().SetTimerForNextTick(
+					FTimerDelegate::CreateUObject(this, &UIOExtendedWorld::Activate, Pair.Key));
+				continue;
+			}
+			if (Dormant.RemoveAndCopyValue(Pair.Key, State))
+				ReadState(*C, State);
+			else
+				for (auto &Row : C->Connections)
+					Row.TimesFired = 0;
+		}
+	}
+	for (const auto &Data : Save->Pending)
+	{
+		if (Destroyed.Contains(Data.Key))
+			continue;
+		const uint64 Id = ++Sequence;
+		auto &J = Jobs.Add(Id);
+		J.Batch = Id;
+		J.Data = Data;
+		J.Receiver = Live.FindRef(Data.Key);
+		J.Registration = J.Receiver.IsValid() ? J.Receiver->Registration : 0;
+		// An explicitly identified actor may respawn after loading the slot.
+		J.Data.WaitForCell |= !J.Receiver.IsValid() || Dormant.Contains(Data.Key);
+		Schedule(Id);
+	}
+	return true;
+}
+
+bool UIOExtendedWorld::SaveIOSlot(const FString &Slot, int32 UserIndex)
+{
+	auto *Save = CaptureIOSave();
+	return Save && !Slot.IsEmpty() && UGameplayStatics::SaveGameToSlot(Save, Slot, UserIndex);
+}
+bool UIOExtendedWorld::LoadIOSlot(const FString &Slot, int32 UserIndex)
+{
+	return !Slot.IsEmpty() && RestoreIOSave(Cast<UIOExtendedSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, UserIndex)));
+}
+void UIOExtendedWorld::ClearJobs()
+{
+	for (auto &Pair : Jobs)
+		GetWorld()->GetTimerManager().ClearTimer(Pair.Value.Timer);
+	Jobs.Reset();
+}
+void UIOExtendedWorld::Deinitialize()
+{
+	GetWorld()->GetTimerManager().ClearAllTimersForObject(this);
+	ClearJobs();
+	Live.Reset();
+	Dormant.Reset();
+	Groups.Reset();
+	Catalog.Reset();
+	Destroyed.Reset();
+	Super::Deinitialize();
+}
