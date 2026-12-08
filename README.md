@@ -22,6 +22,8 @@ The plugin ZIP contains the runtime and editor modules. The example maps live in
 
 Place **I/O Variables** in the level. Give it an integer called `Fuses` and a boolean called `PowerOn`. A pickup calls `Add.Fuses(1)`. **I/O Compare** checks the required count and **I/O Boolean Gate** checks the power. Connect the gate’s `True` output to the door’s `SetOpen(true)`. Open `/Game/Maps/FuseBox` in the demo project to try it. Press **E** three times to install fuses, then **R** to switch on the power and open the door. Press **R** again to cut power and close it. [Build the fuse-box puzzle and explore all 16 actors](docs/logic.md)
 
+![FuseBox in Play In Editor. Three presses of E bring the fuse count from zero to three. The door stays closed until R switches on power, then slides open.](docs/media/fuse-box.gif)
+
 ## Follow a signal through PIE
 
 Open **Window → IOExtended Trace**. Press **E**, then **R** before the relay delay expires. Select the last `SetOpen(true)` delivery to see which press opened the door. The same panel follows an owned client request onto the server and a pending delivery from a save slot to a newly streamed lamp. [Trace walkthroughs and PIE captures](docs/trace.md)
