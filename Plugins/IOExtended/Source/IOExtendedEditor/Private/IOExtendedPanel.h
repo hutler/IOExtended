@@ -23,6 +23,7 @@ public:
 	virtual void PostRedo(bool) override { bRefresh = true; }
 	static FIOFocusedRow Focus;
 private:
+	friend class SIOTracePanel;
 	friend class FIOEditorWorkflowTest;
 	void Refresh();
 	void ShowOutputs(UIOExtendedComponent& C);

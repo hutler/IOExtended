@@ -2,6 +2,7 @@
 #include "IOExtendedWorld.h"
 #include "IOPartitionIndexBuilder.h"
 #include "Editor.h"
+#include "Framework/Docking/TabManager.h"
 #include "Engine/Selection.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
@@ -228,6 +229,7 @@ void SIOExtendedPanel::Refresh()
 {
 	bRefresh = false;
 	Body->ClearChildren();
+	Body->AddSlot().AutoHeight().HAlign(HAlign_Left)[Button(TEXT("Trace"), []{ FGlobalTabmanager::Get()->TryInvokeTab(FTabId(TEXT("IOExtendedTrace"))); })];
 	if (auto* W=GEditor->GetEditorWorldContext().World(); W && W->GetWorldPartition())
 		Body->AddSlot().AutoHeight().Padding(2)[Button(TEXT("Rebuild partition index"),[this,W]{ UIOPartitionIndexBuilder::RebuildPartitionIndex(W); Changed(); })];
 	if (!Source.IsValid())

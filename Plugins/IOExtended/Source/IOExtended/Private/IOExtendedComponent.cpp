@@ -36,11 +36,20 @@ UIOExtendedComponent::UIOExtendedComponent()
 void UIOExtendedComponent::RequestOwnedOutput(FName Output)
 {
 	if (!GetOwner() || !ClientRequestableOutputs.Contains(Output))
+	{
+#if WITH_EDITOR
+		FIOExtendedTrace::Record(FIOExtendedTrace::Begin(GetWorld(),this,Output,0,0), EIOTraceStage::Skipped, TEXT("Output not allowed for client requests"));
+#endif
 		return;
+	}
 	if (GetWorld()->GetNetMode() != NM_Client)
 		EmitOutput(Output);
 	else if (GetIsReplicated() && GetOwner()->GetRemoteRole() == ROLE_Authority && GetOwner()->HasLocalNetOwner())
 		ServerRequestOutput(Output);
+#if WITH_EDITOR
+	else
+		FIOExtendedTrace::Record(FIOExtendedTrace::Begin(GetWorld(),this,Output,0,0), EIOTraceStage::Skipped, TEXT("Request requires a locally owned replicated endpoint"));
+#endif
 }
 
 void UIOExtendedComponent::ServerRequestOutput_Implementation(FName Output)
@@ -122,7 +131,12 @@ bool UIOExtendedComponent::Supports(FName Input, EIOValueType Type) const
 int32 UIOExtendedComponent::EmitOutput(FName Output)
 {
 	UIOExtendedWorld *Registry = GetWorld() ? GetWorld()->GetSubsystem<UIOExtendedWorld>() : nullptr;
-	return Registry && IsRegistered() ? Registry->Emit(*this, Output) : 0;
+	if (Registry && IsRegistered())
+		return Registry->Emit(*this, Output);
+#if WITH_EDITOR
+	FIOExtendedTrace::Record(FIOExtendedTrace::Begin(GetWorld(),this,Output,0,0), EIOTraceStage::Skipped, TEXT("Source endpoint is not registered"));
+#endif
+	return 0;
 }
 
 #if WITH_EDITOR

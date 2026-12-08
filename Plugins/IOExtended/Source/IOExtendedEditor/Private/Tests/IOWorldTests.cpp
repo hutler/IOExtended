@@ -126,6 +126,15 @@ class FVerifyDeliveries : public IAutomationLatentCommand
 			return V.IntValue == 11;
 		}) && Receipt->Values.ContainsByPredicate([](const auto &V) { return V.IntValue == 22; }));
 		Test.TestEqual(TEXT("Late receiver gets no previous deliveries"), LateReceipt->Values.Num(), 0);
+		const auto& Events = FIOExtendedTrace::Events();
+		auto HasSkip = [&](const TCHAR* Reason) {
+			return Events.ContainsByPredicate([&](const FIOTraceEvent& E) {
+				return E.Route->World.Get() == World && E.Stage == EIOTraceStage::Skipped && E.Detail.Contains(Reason);
+			});
+		};
+		Test.TestTrue(TEXT("Trace explains empty address"), HasSkip(TEXT("No compatible loaded")));
+		Test.TestTrue(TEXT("Trace explains a spent fire limit"), HasSkip(TEXT("Fire limit 2/2")));
+		Test.TestTrue(TEXT("Trace explains stale receiver"), HasSkip(TEXT("unloaded or unregistered")) || HasSkip(TEXT("registration changed")) || HasSkip(TEXT("destroyed")));
 		auto *Loop = MakeEndpoint(World, TEXT("Loop"));
 		auto &Row = Loop->Connections.AddDefaulted_GetRef();
 		Row.Output = TEXT("Go");
@@ -139,6 +148,11 @@ class FVerifyDeliveries : public IAutomationLatentCommand
 		Test.AddExpectedMessagePlain(TEXT("Immediate cycle/depth limit"), ELogVerbosity::Warning);
 		Row.Parameter.FloatValue = 2.5f;
 		Loop->EmitOutput(TEXT("Go"));
+		Test.TestTrue(TEXT("Trace explains immediate cycle"), HasSkip(TEXT("Immediate cycle")));
+		Loop->Connections[0].Parameter.Type = EIOValueType::Bool;
+		Test.AddExpectedMessagePlain(TEXT("missing/incompatible"), ELogVerbosity::Warning);
+		Loop->EmitOutput(TEXT("Go"));
+		Test.TestTrue(TEXT("Trace explains wrong input type"), HasSkip(TEXT("type mismatch")));
 		Test.TestTrue(TEXT("Loop stopped after one typed callback"), Watch->Values.Num() == 1 && Watch->Values[0].FloatValue == 2.5f);
 		return true;
 	}

@@ -1,4 +1,5 @@
 #include "IOExtendedPanel.h"
+#include "IOTracePanel.h"
 #include "IOExtendedWorld.h"
 #include "ComponentVisualizer.h"
 #include "Editor.h"
@@ -58,6 +59,11 @@ class FIOExtendedEditorModule : public IModuleInterface
 		                              }))
 		    .SetDisplayName(FText::FromString(TEXT("IOExtended")))
 		    .SetGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorCategory());
+		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TEXT("IOExtendedTrace"), FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&) {
+			return SNew(SDockTab).TabRole(ETabRole::NomadTab)[SNew(SIOTracePanel)];
+		})).SetDisplayName(FText::FromString(TEXT("IOExtended Trace")))
+		  .SetGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorCategory());
+		BeginPIE = FEditorDelegates::BeginPIE.AddLambda([](bool){ FIOExtendedTrace::Reset(); });
 		if (GUnrealEd)
 		{
 			GUnrealEd->RegisterComponentVisualizer(UIOExtendedComponent::StaticClass()->GetFName(),
@@ -70,6 +76,7 @@ class FIOExtendedEditorModule : public IModuleInterface
 		{
 			return;
 		}
+		FEditorDelegates::BeginPIE.Remove(BeginPIE);
 		if (GUnrealEd)
 		{
 			GUnrealEd->UnregisterComponentVisualizer(UIOExtendedComponent::StaticClass()->GetFName());
@@ -77,8 +84,11 @@ class FIOExtendedEditorModule : public IModuleInterface
 		if (FSlateApplication::IsInitialized())
 		{
 			FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TEXT("IOExtended"));
+			FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TEXT("IOExtendedTrace"));
 		}
 	}
+private:
+	FDelegateHandle BeginPIE;
 };
 
 IMPLEMENT_MODULE(FIOExtendedEditorModule, IOExtendedEditor)

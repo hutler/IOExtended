@@ -117,6 +117,9 @@ void UIOExtendedWorld::EndEndpoint(UIOExtendedComponent &C, EEndPlayReason::Type
 		for (auto It = Jobs.CreateIterator(); It; ++It)
 			if (It.Value().Data.Key == Key && It.Value().Data.WaitForCell)
 			{
+#if WITH_EDITOR
+				FIOExtendedTrace::Record(It.Value().Trace, EIOTraceStage::Skipped, TEXT("Target destroyed while queued"), &C, Key, It.Key());
+#endif
 				GetWorld()->GetTimerManager().ClearTimer(It.Value().Timer);
 				It.RemoveCurrent();
 			}
@@ -218,11 +221,24 @@ TArray<FIOIndexedEndpoint> UIOExtendedWorld::FindOfflineTargets(const FIOExtende
 
 int32 UIOExtendedWorld::Emit(UIOExtendedComponent &Source, FName Output)
 {
+#if WITH_EDITOR
+	const auto Trace = FIOExtendedTrace::Begin(GetWorld(), &Source, Output, CurrentTraceChain, CurrentDelivery);
+	FIOExtendedTrace::Record(Trace, EIOTraceStage::Output);
+	bool bMatchedRow = false;
+#endif
 	if (GetWorld()->GetNetMode() == NM_Client || Output.IsNone() || !Source.Outputs.Contains(Output))
+	{
+#if WITH_EDITOR
+		FIOExtendedTrace::Record(Trace, EIOTraceStage::Skipped, GetWorld()->GetNetMode() == NM_Client ? TEXT("Emit requires authority") : TEXT("Undeclared output"));
+#endif
 		return 0;
+	}
 	const FString Origin = Source.GetPathName() + TEXT(".") + Output.ToString();
 	if (Chain.Num() >= 32 || Chain.Contains(Origin))
 	{
+#if WITH_EDITOR
+		FIOExtendedTrace::Record(Trace, EIOTraceStage::Skipped, TEXT("Immediate cycle or depth limit"));
+#endif
 		UE_LOG(LogIOExtended, Warning, TEXT("Immediate cycle/depth limit: %s -> %s"), *FString::Join(Chain, TEXT(" -> ")), *Origin);
 		return 0;
 	}
@@ -232,12 +248,24 @@ int32 UIOExtendedWorld::Emit(UIOExtendedComponent &Source, FName Output)
 		Chain.Pop();
 	};
 	TArray<uint64> Accepted;
-	for (auto &Row : Source.Connections)
+	for (int32 Index = 0; Index < Source.Connections.Num(); ++Index)
 	{
-		if (Row.Output != Output || (Row.MaxFires > 0 && Row.TimesFired >= Row.MaxFires))
+		auto& Row = Source.Connections[Index];
+		if (Row.Output != Output)
 			continue;
-		const int32 Before = Accepted.Num();
 		const uint64 Batch = ++Sequence;
+#if WITH_EDITOR
+		bMatchedRow = true;
+		const auto RowTrace = FIOExtendedTrace::Connection(Trace, Row, Index, Batch);
+#endif
+		if (Row.MaxFires > 0 && Row.TimesFired >= Row.MaxFires)
+		{
+#if WITH_EDITOR
+			FIOExtendedTrace::Record(RowTrace, EIOTraceStage::Skipped, FString::Printf(TEXT("Fire limit %d/%d"), Row.TimesFired, Row.MaxFires));
+#endif
+			continue;
+		}
+		const int32 Before = Accepted.Num();
 		TSet<FString> Seen;
 		auto Enqueue = [&](const FString &Key, UIOExtendedComponent *C, bool Wait) {
 			const uint64 Id = ++Sequence;
@@ -251,6 +279,11 @@ int32 UIOExtendedWorld::Emit(UIOExtendedComponent &Source, FName Output)
 			J.Data.WaitForCell = Wait;
 			J.Receiver = C;
 			J.Registration = C ? C->Registration : 0;
+#if WITH_EDITOR
+			J.Trace = RowTrace;
+			if (J.Data.Remaining > 0)
+				FIOExtendedTrace::Record(RowTrace, EIOTraceStage::Scheduled, FString::Printf(TEXT("Delay %.2f s"), J.Data.Remaining), C, Key, Id);
+#endif
 			Accepted.Add(Id);
 		};
 		TArray<UIOExtendedComponent *> Targets;
@@ -260,11 +293,24 @@ int32 UIOExtendedWorld::Emit(UIOExtendedComponent &Source, FName Output)
 			const FString Key = EndpointKey(*C);
 			Seen.Add(Key);
 			if (Destroyed.Contains(Key) || Live.FindRef(Key) != C)
+			{
+#if WITH_EDITOR
+				FIOExtendedTrace::Record(RowTrace, EIOTraceStage::Skipped, TEXT("Destroyed or unregistered target"), C);
+#endif
 				continue;
+			}
 			if (C->Supports(Row.Input, Row.Parameter.Type))
 				Enqueue(Key, C, Catalog.ContainsByPredicate([&](const auto &E) { return E.Key == Key; }));
 			else
+			{
+#if WITH_EDITOR
+				const FString Reason = C->Inputs.Contains(Row.Input)
+					? FString::Printf(TEXT("Input parameter type mismatch: expected %s, received %s"), *UEnum::GetValueAsString(C->InputTypes.FindRef(Row.Input)), *UEnum::GetValueAsString(Row.Parameter.Type))
+					: TEXT("Missing input port");
+				FIOExtendedTrace::Record(RowTrace, EIOTraceStage::Skipped, Reason, C);
+#endif
 				UE_LOG(LogIOExtended, Warning, TEXT("#%llu %s missing/incompatible %s"), Batch, *Key, *Row.Input.ToString());
+			}
 		}
 		for (const auto &E : Catalog)
 		{
@@ -276,16 +322,29 @@ int32 UIOExtendedWorld::Emit(UIOExtendedComponent &Source, FName Output)
 				Seen.Add(E.Key);
 				Enqueue(E.Key, nullptr, true);
 			}
+#if WITH_EDITOR
+			else
+				FIOExtendedTrace::Record(RowTrace, EIOTraceStage::Skipped, Type ? TEXT("Indexed input type mismatch") : TEXT("Missing indexed input"), nullptr, E.Key);
+#endif
 		}
 		const int32 Count = Accepted.Num() - Before;
 		if (Count && Row.MaxFires > 0)
 			++Row.TimesFired;
 		if (!Count && Targets.IsEmpty())
+		{
+#if WITH_EDITOR
+			FIOExtendedTrace::Record(RowTrace, EIOTraceStage::Skipped, TEXT("No compatible loaded or indexed recipients"));
+#endif
 			UE_LOG(LogIOExtended, Warning, TEXT("#%llu %s: no loaded recipients or indexed compatible endpoints"), Batch, *Origin);
+		}
 		UE_LOG(LogIOExtended, Log, TEXT("#%llu %s -> %s.%s accepted %d, loaded %d, delay %.2f"), Batch, *Origin,
 			   Row.Address == EIOAddress::NamedGroup ? *Row.TargetName.ToString() : *Row.DirectActor.ToString(), *Row.Input.ToString(),
 			   Count, Targets.Num(), Row.Delay);
 	}
+#if WITH_EDITOR
+	if (!bMatchedRow)
+		FIOExtendedTrace::Record(Trace, EIOTraceStage::Skipped, TEXT("No connections for this output"));
+#endif
 	for (uint64 Id : Accepted)
 		Schedule(Id);
 	return Accepted.Num();
@@ -314,17 +373,34 @@ void UIOExtendedWorld::Dispatch(uint64 Id)
 	{
 		C = Live.FindRef(Found->Data.Key).Get();
 		if (!C || !C->IsRegistered() || !C->GetOwner()->HasActorBegunPlay() || Dormant.Contains(Found->Data.Key))
+		{
+#if WITH_EDITOR
+			FIOExtendedTrace::Record(Found->Trace, EIOTraceStage::Waiting, TEXT("Waiting for cell / endpoint readiness"), C, Found->Data.Key, Id);
+#endif
 			return;
+		}
 	}
 	FJob J = MoveTemp(*Found);
 	Jobs.Remove(Id); // Consume before any Blueprint callback can re-enter delivery.
 	if (!C || !C->IsRegistered() || (!J.Data.WaitForCell && C->Registration != J.Registration) || !IsValid(C->GetOwner()) ||
 		C->GetOwner()->IsActorBeingDestroyed() || !C->Supports(J.Data.Input, J.Data.Value.Type))
 	{
+#if WITH_EDITOR
+		const TCHAR* Reason = !IsValid(C) || !C->IsRegistered() ? TEXT("Target unloaded or unregistered") :
+			(!IsValid(C->GetOwner()) || C->GetOwner()->IsActorBeingDestroyed()) ? TEXT("Target destroyed") :
+			C->Registration != J.Registration && !J.Data.WaitForCell ? TEXT("Target registration changed") : TEXT("Input no longer compatible");
+		FIOExtendedTrace::Record(J.Trace, EIOTraceStage::Skipped, Reason, IsValid(C) ? C : nullptr, J.Data.Key, Id);
+#endif
 		UE_LOG(LogIOExtended, Warning, TEXT("#%llu skipped unloaded, destroyed or incompatible %s"), J.Batch, *J.Data.Key);
 		return;
 	}
 	TGuardValue<int32> Guard(InDelivery, InDelivery + 1);
+#if WITH_EDITOR
+	// Record entry before callbacks. A synchronous relay inherits this delivery even after a timer.
+	TGuardValue<uint64> ChainScope(CurrentTraceChain, J.Trace ? J.Trace->Chain : 0);
+	TGuardValue<uint64> DeliveryScope(CurrentDelivery, Id);
+	FIOExtendedTrace::Record(J.Trace, EIOTraceStage::Delivered, {}, C, J.Data.Key, Id);
+#endif
 	const uint32 Generation = C->Registration;
 	if (C->bNotifyRemoteClients && C->GetOwner()->GetIsReplicated() && GetWorld()->GetNetMode() != NM_Standalone)
 		C->NotifyRemoteInput(J.Data.Input, J.Data.Value);
@@ -405,6 +481,10 @@ bool UIOExtendedWorld::RestoreIOSave(const UIOExtendedSaveGame *Save)
 		!Chain.IsEmpty())
 		return false;
 	TGuardValue<int32> Guard(InDelivery, InDelivery + 1);
+#if WITH_EDITOR
+	for (const auto& Pair : Jobs)
+		FIOExtendedTrace::Record(Pair.Value.Trace, EIOTraceStage::Skipped, TEXT("Queue replaced by SaveGame"), nullptr, Pair.Value.Data.Key, Pair.Key);
+#endif
 	ClearJobs();
 	Dormant = Save->Endpoints;
 	Destroyed = Save->Destroyed;
@@ -435,6 +515,18 @@ bool UIOExtendedWorld::RestoreIOSave(const UIOExtendedSaveGame *Save)
 		auto &J = Jobs.Add(Id);
 		J.Batch = Id;
 		J.Data = Data;
+#if WITH_EDITOR
+		if (auto Restored = FIOExtendedTrace::Begin(GetWorld(), nullptr, NAME_None, 0, 0))
+		{
+			Restored->Source = TEXT("SaveGame");
+			Restored->Address = Data.Key;
+			Restored->Input = Data.Input;
+			Restored->Value = Data.Value;
+			Restored->Batch = Id;
+			J.Trace = Restored;
+			FIOExtendedTrace::Record(J.Trace, EIOTraceStage::Restored, FString::Printf(TEXT("Remaining %.2f s"), Data.Remaining), nullptr, Data.Key, Id);
+		}
+#endif
 		J.Receiver = Live.FindRef(Data.Key);
 		J.Registration = J.Receiver.IsValid() ? J.Receiver->Registration : 0;
 		// An explicitly identified actor may respawn after loading the slot.

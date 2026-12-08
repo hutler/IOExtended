@@ -2,6 +2,7 @@
 
 #include "IOExtendedSaveGame.h"
 #include "IOPartitionIndex.h"
+#include "IOExtendedTrace.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "IOExtendedWorld.generated.h"
 
@@ -31,6 +32,9 @@ private:
 	{
 		FIOSavedDelivery Data;
 		uint64 Batch = 0;
+#if WITH_EDITOR
+		TSharedPtr<const FIOTraceRoute> Trace;
+#endif
 		TWeakObjectPtr<UIOExtendedComponent> Receiver;
 		uint32 Registration = 0;
 		FTimerHandle Timer;
@@ -49,6 +53,10 @@ private:
 	TSet<FString> Destroyed;
 	TMap<uint64,FJob> Jobs;
 	TArray<FString> Chain;
+#if WITH_EDITOR
+	uint64 CurrentTraceChain = 0;
+	uint64 CurrentDelivery = 0;
+#endif
 	uint64 Sequence = 0;
 	int32 InDelivery = 0;
 };
